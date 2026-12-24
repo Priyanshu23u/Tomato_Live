@@ -1,10 +1,14 @@
-# Tomato Live — Phase 2 Submission Checklist
+# Tomato Live — Phase 3 Final Submission Checklist
 
-- [x] **M1–M2 Evaluator API Contracts & Auth**: `/api/eval/actors`, `/api/orders`, `/api/orders/{id}`, `/api/orders/{id}/status`, `/api/orders/{id}/track`, `/api/riders/{id}/location`, `/api/riders/{id}/offers`, `/api/riders/{id}/offers/{offerId}/accept`, `/api/payments/webhook`, `/api/support/ask`, `/docs`.
-- [x] **M3–M4 Transactional Dispatch & Outbox**: Partial unique indexes (`uq_active_order_assignment`, `uq_pending_offer_per_order`), `ck_rider_active_within_capacity`, deadlock-free lock order, transactional outbox + relay + reconciliation, DB wall-clock expiration cleanup.
-- [x] **M5 Payment Webhook Security**: `X-Signature: t=...,v1=...`, constant-time HMAC-SHA256, replay window, amount check, duplicate event/payment protection, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`.
-- [x] **M6 Location & Offline Detection**: 60s heartbeat TTL, monotonic server timestamps, Redis-cached live coordinates, stale GEO cleanup.
-- [x] **M7 SSE & ETA**: Subscribe-before-snapshot ordering, `X-Accel-Buffering: no`, Haversine ETA without fabricating stale `PICKED_UP` ETAs.
-- [x] **G1–G2 Grounded AI Support**: Read-only tools (`get_order_details`, `get_order_timeline`, `get_rider_tracking`, `classify_delay_reason`), ownership checks, mocked LLM tool-call orchestration test + deterministic fallback.
-- [x] **Bonus 1–3**: Redis sliding-window rate limiting (`429` + `Retry-After`), Route-Aware Batching (`BATCHING_ENABLED`), Surge-Aware Dispatch (`SURGE_ENABLED`, `/api/dispatch/surge`).
-- [x] **Verification**: 25/25 `pytest` tests passing, `ruff check` & `ruff format --check` passing, 4 benchmark scenarios + PostgreSQL invariants verified.
+- [x] **M1**: Auth, roles, JWT, validation & consistent errors (`POST /api/eval/actors`, `/api/v1/auth/*`).
+- [x] **M2**: Order state machine & idempotent creation (`POST /api/orders`, `Idempotency-Key`, `id`/`status`/`total`).
+- [x] **M3**: Efficient rider location ingestion & 60s offline detection (`POST /api/riders/{id}/location`, Redis GEO + 60s TTL).
+- [x] **M4**: Async nearest-rider dispatch, 30s offers, concurrency-safe assignment, capacity accounting (`clock_timestamp()`, `populate_existing=True`, transactional outbox, `XAUTOCLAIM`).
+- [x] **M5**: Live SSE tracking (`GET /api/orders/{id}/track`) & dynamic Haversine ETA.
+- [x] **M6**: Signed payment webhook (`POST /api/payments/webhook`, `t=...,v1=...`, `whsec_aiopen_r2_test`, replay & amount protection).
+- [x] **M7**: Grounded AI support (`POST /api/support/ask`) with read-only tools & delay classification.
+- [x] **G1**: Deterministic concurrency, lock-wait expiration, and crash recovery tests (`28/28` passing).
+- [x] **G2**: Isolated 120s simulator (`100` riders, `300` orders, capacity `2`, `0` violations).
+- [x] **Bonus 1–3**: Redis rate limiting, route-aware batching, surge-aware assignment.
+- [x] **Smoke Tests & Lint**: `smoke_e2e.py` passed, `smoke_ai_provider.py` passed (`deterministic_fallback`), `ruff check` & `ruff format --check` passed.
+- [x] **Deployment Ready**: `railway.api.toml`, `railway.worker.toml`, `Dockerfile`, `docker-compose.yml`, and `docs/DEPLOYMENT.md` prepared.

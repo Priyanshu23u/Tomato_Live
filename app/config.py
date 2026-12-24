@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     API_HOST: str = "0.0.0.0"
     API_PORT: int = 8000
+    CORS_ALLOW_ORIGINS: str = "*"
     EVAL_HOOK_ENABLED: bool = True
 
     # Security & Auth
@@ -42,7 +43,7 @@ class Settings(BaseSettings):
     # Rider & Dispatch Configuration
     RIDER_HEARTBEAT_TTL_SECONDS: int = 60
     DISPATCH_SEARCH_RADIUS_KM: float = 8.0
-    DISPATCH_OFFER_TTL_SECONDS: int = 15
+    DISPATCH_OFFER_TTL_SECONDS: int = 30
     DISPATCH_MAX_RETRIES: int = 10
     DISPATCH_POLL_INTERVAL_MS: int = 100
     DISPATCH_WORKER_CONCURRENCY: int = 8

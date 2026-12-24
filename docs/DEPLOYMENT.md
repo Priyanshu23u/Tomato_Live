@@ -1,25 +1,37 @@
-# Tomato Live — Deployment & Operational Readiness
+# Tomato Live — Deployment Guide (Docker Compose & Railway)
 
-## 1. Environment Configuration
-Copy `.env.example` to `.env` and configure secrets:
-- `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test` (evaluation default; use a strong secret in production)
-- `EVAL_HOOK_ENABLED=true` (set `false` in non-evaluation production)
-- `JWT_SECRET_KEY` (32+ random characters)
-- `RIDER_HEARTBEAT_TTL_SECONDS=60`
-- `RATE_LIMIT_ENABLED=true` (`RATE_LIMIT_FAIL_OPEN=true`)
-- `BATCHING_ENABLED=false` / `SURGE_ENABLED=false` (toggleable feature flags)
+## 1. Railway Deployment (Same GitHub Repo, Two Services)
+Deploy **API** and **Worker** from the same repository (`https://github.com/Priyanshu23u/Tomato_Live`) using the provided configs:
 
-## 2. Docker Compose Stack
-```bash
-docker compose up -d --build
-```
-Services:
-- `postgres` (`postgres:16-alpine`, persistent `pgdata` volume, `pg_isready` healthcheck)
-- `redis` (`redis:7-alpine`, `--appendonly yes` AOF persistence, `redisdata` volume, `redis-cli ping` healthcheck)
-- `migrate` (runs `alembic upgrade head` including `0002_phase2_hardening`)
-- `api` (Uvicorn 2 workers, non-root `appuser`, `GET /health` healthcheck)
-- `worker` (async dispatch + outbox relay + offer expiration + reconciliation, non-root `appuser`, Redis `worker:heartbeat` healthcheck)
+1. **Managed Databases**: Add **PostgreSQL 16** and **Redis 7** plugins in Railway.
+2. **API Service** ([railway.api.toml](railway.api.toml)):
+   - Start command: `sh -c 'alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 2'`
+   - Health check path: `/health`
+   - Migrations run safely in the API service before Uvicorn binds; the worker does **not** run migrations.
+3. **Worker Service** ([railway.worker.toml](railway.worker.toml)):
+   - Start command: `python -m app.workers.dispatch_worker`
+   - Restart policy: `ALWAYS`
 
-## 3. Public Repository Security
-- `.env` is excluded via `.gitignore`.
-- No live LLM keys or production credentials are committed in Git history.
+## 2. Required Environment Variables
+| Variable | Purpose | Evaluation Default / Notes |
+|---|---|---|
+| `DATABASE_URL` | Async SQLAlchemy URL (`postgresql+asyncpg://...`) | Required |
+| `DATABASE_SYNC_URL` | Sync Alembic URL (`postgresql+psycopg2://...`) | Required |
+| `REDIS_URL` | Redis connection URL (`redis://...`) | Required |
+| `JWT_SECRET_KEY` | HS256 JWT signing secret (32+ chars) | Generate securely; never commit |
+| `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 webhook secret | `whsec_aiopen_r2_test` for eval; rotate for prod |
+| `EVAL_HOOK_ENABLED` | Enables `POST /api/eval/actors` | `true` for eval; `false` in prod |
+| `DISPATCH_OFFER_TTL_SECONDS` | Offer expiration window | `30` |
+| `RIDER_HEARTBEAT_TTL_SECONDS` | Rider offline threshold | `60` |
+| `CORS_ALLOW_ORIGINS` | Comma-separated allowed origins | `*` (restrict in prod) |
+| `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` | Optional OpenAI-compatible AI support | Deterministic fallback if unset |
+| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_FAIL_OPEN` | Redis sliding-window rate limiter | `true`, `true` |
+| `BATCHING_ENABLED`, `SURGE_ENABLED` | Optional dispatch bonus features | `false`, `false` |
+
+## 3. Reverse Proxy & SSE Compatibility
+- `GET /api/orders/{id}/track` sets `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
+- Ensure reverse proxies (Nginx/Cloudflare/Railway) allow long-lived HTTP responses (>60s) without response buffering.
+
+## 4. Public Repository Security
+- `.env` is gitignored; `.env.example` contains safe placeholders (`whsec_aiopen_r2_test` is the public evaluation test secret).
+- No live LLM keys, cloud credentials, or production secrets are committed in Git history.

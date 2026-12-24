@@ -22,8 +22,9 @@ from app.services.sse_service import publish_order_event
 from app.services.surge_service import compute_surge_snapshot
 
 
-async def _db_now(db: AsyncSession) -> datetime:
-    res = await db.execute(text("SELECT now()"))
+async def _db_clock_now(db: AsyncSession) -> datetime:
+    """Return continuously advancing PostgreSQL wall-clock time (clock_timestamp)."""
+    res = await db.execute(text("SELECT clock_timestamp()"))
     return res.scalar_one()
 
 
@@ -38,7 +39,12 @@ async def offer_order_to_nearest_rider(
     """
     settings = get_settings()
 
-    order_res = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
+    order_res = await db.execute(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     order = order_res.scalar_one_or_none()
     if order is None:
         return ("not_found", None)
@@ -72,6 +78,8 @@ async def offer_order_to_nearest_rider(
     if settings.SURGE_ENABLED:
         surge = await compute_surge_snapshot(db)
         search_radius = surge["effective_search_radius_km"]
+        if surge["surge_active"]:
+            metrics.inc("surge_expanded_dispatches")
 
     candidates = await find_nearby_riders(
         db, redis, lat=restaurant.lat, lng=restaurant.lng, radius_km=search_radius, count=100
@@ -85,12 +93,15 @@ async def offer_order_to_nearest_rider(
     untried = [c for c in candidates if c.rider_id not in tried_ids]
     ordered_candidates = untried if untried else candidates
 
-    db_now = await _db_now(db)
+    db_now = await _db_clock_now(db)
     expires_at = db_now + timedelta(seconds=settings.DISPATCH_OFFER_TTL_SECONDS)
 
     for cand in ordered_candidates:
         rider_res = await db.execute(
-            select(Rider).where(Rider.id == cand.rider_id).with_for_update(skip_locked=True)
+            select(Rider)
+            .where(Rider.id == cand.rider_id)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
         )
         rider = rider_res.scalar_one_or_none()
         if rider is None:
@@ -189,7 +200,12 @@ async def assign_order_transactionally(
     Consistent lock order: Order -> Rider (FOR UPDATE SKIP LOCKED).
     """
     settings = get_settings()
-    order_res = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
+    order_res = await db.execute(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     order = order_res.scalar_one_or_none()
     if order is None:
         return ("not_found", None)
@@ -221,7 +237,10 @@ async def assign_order_transactionally(
 
     for cand in candidates:
         rider_res = await db.execute(
-            select(Rider).where(Rider.id == cand.rider_id).with_for_update(skip_locked=True)
+            select(Rider)
+            .where(Rider.id == cand.rider_id)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
         )
         rider = rider_res.scalar_one_or_none()
         if rider is None:
@@ -292,7 +311,7 @@ async def get_pending_offers_for_rider(
     if target_rider_id is not None and rider.id != target_rider_id and user.role != UserRole.ADMIN:
         raise ForbiddenError("Cannot view offers for another rider")
 
-    db_now = await _db_now(db)
+    db_now = await _db_clock_now(db)
     offers_res = await db.execute(
         select(DispatchOffer)
         .where(
@@ -336,11 +355,19 @@ async def accept_dispatch_offer(
     if order_id is None:
         raise NotFoundError("Offer not found")
 
-    order_res = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
+    order_res = await db.execute(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     order = order_res.scalar_one_or_none()
 
     offer_res = await db.execute(
-        select(DispatchOffer).where(DispatchOffer.id == offer_id).with_for_update()
+        select(DispatchOffer)
+        .where(DispatchOffer.id == offer_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     offer = offer_res.scalar_one_or_none()
     if offer is None:
@@ -349,11 +376,14 @@ async def accept_dispatch_offer(
         raise ForbiddenError("Offer belongs to another rider")
 
     locked_rider_res = await db.execute(
-        select(Rider).where(Rider.id == offer.rider_id).with_for_update()
+        select(Rider)
+        .where(Rider.id == offer.rider_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     locked_rider = locked_rider_res.scalar_one()
 
-    db_now = await _db_now(db)
+    db_now = await _db_clock_now(db)
     if offer.status != OfferStatus.PENDING:
         raise ConflictError(f"Offer is already {offer.status.value}")
 
@@ -441,7 +471,7 @@ async def accept_dispatch_offer(
 
 async def expire_stale_offers(db: AsyncSession, redis: Redis | None = None) -> int:
     """Expire PENDING offers past expires_at, release capacity, and re-enqueue order."""
-    db_now = await _db_now(db)
+    db_now = await _db_clock_now(db)
     res = await db.execute(
         select(DispatchOffer)
         .where(
@@ -457,7 +487,11 @@ async def expire_stale_offers(db: AsyncSession, redis: Redis | None = None) -> i
 
     rider_ids = sorted({o.rider_id for o in offers})
     riders_res = await db.execute(
-        select(Rider).where(Rider.id.in_(rider_ids)).order_by(Rider.id.asc()).with_for_update()
+        select(Rider)
+        .where(Rider.id.in_(rider_ids))
+        .order_by(Rider.id.asc())
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     rider_map = {r.id: r for r in riders_res.scalars().all()}
 
@@ -495,7 +529,7 @@ async def reconcile_stranded_orders(db: AsyncSession) -> int:
     Safety net: find READY/DISPATCHING orders >10s old with no PENDING offer,
     no active OrderAssignment, and no PENDING OutboxEvent, and create OutboxEvents.
     """
-    db_now = await _db_now(db)
+    db_now = await _db_clock_now(db)
     cutoff = db_now - timedelta(seconds=10)
 
     pending_offers_sq = select(DispatchOffer.order_id).where(

@@ -33,6 +33,13 @@ class DispatchMetricsResponse(BaseModel):
     pending_messages: int
     dlq_length: int
     active_assignments: int
+    pending_offers: int = 0
+    expired_offers: int = 0
+    ready_orders: int = 0
+    online_riders: int = 0
+    available_capacity_slots: int = 0
+    outbox_pending: int = 0
     total_orders: int
     delivered_orders: int
     dispatching_orders: int
+    dispatch_latency_ms: dict = {}

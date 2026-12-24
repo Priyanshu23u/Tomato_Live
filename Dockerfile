@@ -16,6 +16,7 @@ COPY alembic.ini pyproject.toml ./
 COPY alembic ./alembic
 COPY app ./app
 COPY simulator ./simulator
+COPY scripts ./scripts
 COPY tests ./tests
 
 RUN useradd --create-home --shell /bin/bash appuser \

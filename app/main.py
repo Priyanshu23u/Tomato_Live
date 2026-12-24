@@ -29,9 +29,15 @@ def create_app() -> FastAPI:
         description="Real-time food delivery dispatch, live tracking, and grounded AI support",
         lifespan=lifespan,
     )
+    allow_origins = [o.strip() for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()] or [
+        "*"
+    ]
+    allow_origins = [o.strip() for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()] or [
+        "*"
+    ]
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allow_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

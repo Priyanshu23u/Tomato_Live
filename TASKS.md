@@ -1,20 +1,17 @@
 # Tomato Live — Implementation Tasks
 
-## Phase 1 Baseline (Complete)
-- [x] Core FastAPI, PostgreSQL 16, Redis 7, SQLAlchemy 2.0, Alembic `0001_initial_schema`
-- [x] Docker Compose, CI workflow, initial 16 tests
+## Phase 1 & 2 (Complete)
+- [x] Core FastAPI, PostgreSQL 16, Redis 7, SQLAlchemy 2.0, Alembic `0001_initial_schema` & `0002_phase2_hardening`
+- [x] Evaluator `/api/*` contracts, transactional outbox, offer-based dispatch, timestamped webhooks, 60s geo TTL, SSE, grounded AI support, and Bonus 1–3
 
-## Phase 2: Audit, Production Hardening & Bonus Features (Complete)
-- [x] Independent audit (`AUDIT_REPORT.md`)
-- [x] Evaluator `/api/*` contract endpoints (`/api/eval/actors`, `/api/orders`, `/api/payments/webhook`, `/api/riders/*`, `/api/support/ask`, `/api/orders/{id}/track`)
-- [x] Alembic migration `0002_phase2_hardening` (`READY`/`ACCEPTED` states, `outbox_events`, `uq_pending_offer_per_order`, `route_sequence`, `payment_event_id`)
-- [x] Transactional outbox + async relay + stranded-order reconciliation
-- [x] Offer-based dispatch with atomic capacity reservation, DB wall-clock expiration, and consistent lock order
-- [x] Timestamped payment webhook (`t=...,v1=...`), amount validation, duplicate payment protection
-- [x] 60s rider heartbeat TTL, monotonic timestamps, stale GEO pruning
-- [x] Read-only grounded AI support tools + mocked LLM tool-calling test
-- [x] Bonus 1: Redis sliding-window rate limiting (`429` + `Retry-After`)
-- [x] Bonus 2: Route-aware batching (`BATCHING_ENABLED`)
-- [x] Bonus 3: Surge-aware dispatch (`SURGE_ENABLED`, `/api/dispatch/surge`)
-- [x] Adversarial concurrency & recovery tests (25/25 passing)
-- [x] 4 benchmark scenarios (`standard_120s`, `adversarial`, `recovery`, `bonus`) + `BENCHMARKS.md`
+## Phase 3: Final Verification, Deployment Readiness & Submission (Complete)
+- [x] Replace `now()` with `clock_timestamp()` after acquiring locks in `dispatch_service.py`
+- [x] Restore production `DISPATCH_OFFER_TTL_SECONDS=30` and add `CORS_ALLOW_ORIGINS`
+- [x] Add `.execution_options(populate_existing=True)` to all `FOR UPDATE` queries to prevent stale identity-map updates
+- [x] Add route-aware ETA calculation in `get_order_tracking` when `BATCHING_ENABLED=true`
+- [x] Enrich `GET /api/v1/dispatch/metrics` with pending/expired offers, ready orders, online riders, available slots, outbox backlog, and dispatch latency
+- [x] Add deterministic lock-wait wall-clock expiration test, exact capacity accounting check, surge radius expansion test, and Redis outage outbox recovery test (`test_phase3_guarantees.py`)
+- [x] Add public HTTP E2E smoke test (`scripts/smoke_e2e.py`) and AI provider smoke test (`scripts/smoke_ai_provider.py`)
+- [x] Run isolated benchmarks A, B, C (`SIGKILL` worker crash), and D in dedicated `tomato_bench` Compose project
+- [x] Audit repository & Git history for secrets; add `railway.api.toml` and `railway.worker.toml`
+- [x] Update all documentation with corrected M1–M7 / G1–G2 mapping, `FINAL_VERIFICATION.md`, and `docs/WALKTHROUGH.md`

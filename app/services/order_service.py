@@ -203,12 +203,17 @@ async def _release_order_reservations_and_assignments(
             .where(Rider.id.in_(set(rider_ids_to_release)))
             .order_by(Rider.id.asc())
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         rider_map = {r.id: r for r in riders_res.scalars().all()}
         for rid in rider_ids_to_release:
             rider = rider_map.get(rid)
-            if rider is not None and rider.active_orders_count > 0:
-                rider.active_orders_count -= 1
+            if rider is not None:
+                if rider.active_orders_count > 0:
+                    rider.active_orders_count -= 1
+                rider.route_sequence = [
+                    s for s in (rider.route_sequence or []) if s.get("order_id") != str(order_id)
+                ]
 
 
 async def transition_order_status(
@@ -218,7 +223,12 @@ async def transition_order_status(
     target_status: OrderStatus,
     actor: User | None = None,
 ) -> Order:
-    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
+    result = await db.execute(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     order = result.scalar_one_or_none()
     if order is None:
         raise NotFoundError("Order not found")
@@ -465,6 +475,38 @@ async def get_order_tracking(
         rider_lng=rider_lng,
         rider_location_stale=rider_stale,
     )
+
+    from app.config import get_settings
+    from app.core.eta import haversine_km
+
+    if (
+        get_settings().BATCHING_ENABLED
+        and eta_info["eta_available"]
+        and order.assigned_rider_id is not None
+        and rider is not None
+        and rider.route_sequence
+        and rider_lat is not None
+        and rider_lng is not None
+        and not rider_stale
+    ):
+        seq = rider.route_sequence
+        target_idx = next(
+            (
+                idx
+                for idx, st in enumerate(seq)
+                if st.get("order_id") == str(order.id) and st.get("type") == "dropoff"
+            ),
+            None,
+        )
+        if target_idx is not None:
+            cur_lat, cur_lng = rider_lat, rider_lng
+            route_dist = 0.0
+            for st in seq[: target_idx + 1]:
+                route_dist += haversine_km(cur_lat, cur_lng, float(st["lat"]), float(st["lng"]))
+                cur_lat, cur_lng = float(st["lat"]), float(st["lng"])
+            route_eta = max(1, int((route_dist / 25.0) * 60.0 + 0.99))
+            eta_info["distance_km"] = round(route_dist, 3)
+            eta_info["eta_minutes"] = max(eta_info["eta_minutes"] or 1, route_eta)
     return OrderTrackingResponse(
         order_id=order.id,
         status=order.status,
