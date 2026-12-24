@@ -48,6 +48,12 @@ class DispatchOffer(Base):
     __table_args__ = (
         Index("ix_dispatch_offers_order_status", "order_id", "status"),
         Index("ix_dispatch_offers_rider_status", "rider_id", "status"),
+        Index(
+            "uq_pending_offer_per_order",
+            "order_id",
+            unique=True,
+            postgresql_where=text("status = 'PENDING'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

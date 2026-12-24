@@ -17,6 +17,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "${REDIS_PORT:-6380}:6379"
     volumes:
@@ -50,13 +51,18 @@ services:
       APP_ENV: ${APP_ENV:-production}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production-use-at-least-32-chars-secret}
-      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-change-me-webhook-hmac-secret-key}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS: ${WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS:-300}
+      EVAL_HOOK_ENABLED: ${EVAL_HOOK_ENABLED:-true}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://tomato:tomato@postgres:5432/tomato_live}
       DATABASE_SYNC_URL: ${DATABASE_SYNC_URL:-postgresql+psycopg2://tomato:tomato@postgres:5432/tomato_live}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
-      RIDER_HEARTBEAT_TTL_SECONDS: ${RIDER_HEARTBEAT_TTL_SECONDS:-30}
+      RIDER_HEARTBEAT_TTL_SECONDS: ${RIDER_HEARTBEAT_TTL_SECONDS:-60}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      BATCHING_ENABLED: ${BATCHING_ENABLED:-false}
+      SURGE_ENABLED: ${SURGE_ENABLED:-false}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -81,7 +87,9 @@ services:
       DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
       DISPATCH_WORKER_CONCURRENCY: ${DISPATCH_WORKER_CONCURRENCY:-8}
-      RIDER_HEARTBEAT_TTL_SECONDS: ${RIDER_HEARTBEAT_TTL_SECONDS:-30}
+      RIDER_HEARTBEAT_TTL_SECONDS: ${RIDER_HEARTBEAT_TTL_SECONDS:-60}
+      BATCHING_ENABLED: ${BATCHING_ENABLED:-false}
+      SURGE_ENABLED: ${SURGE_ENABLED:-false}
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
+from app.api.routes.eval_contract import router as eval_router
 from app.api.routes.health import router as health_router
 from app.config import get_settings
 from app.database import close_db
@@ -35,8 +36,9 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    # Expose /health at root and under /api/v1
+    # Expose /health at root, evaluator /api contract, and /api/v1
     application.include_router(health_router)
+    application.include_router(eval_router)
     application.include_router(api_router)
     return application
 

@@ -1,53 +1,25 @@
-# Tomato Live — Deployment Instructions
+# Tomato Live — Deployment & Operational Readiness
 
-## 1. Prerequisites
-- Docker Engine 24+ and Docker Compose v2+
-- A strong `JWT_SECRET_KEY` (32+ random characters) and `PAYMENT_WEBHOOK_SECRET`
-- Managed or containerized PostgreSQL 16 and Redis 7
+## 1. Environment Configuration
+Copy `.env.example` to `.env` and configure secrets:
+- `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test` (evaluation default; use a strong secret in production)
+- `EVAL_HOOK_ENABLED=true` (set `false` in non-evaluation production)
+- `JWT_SECRET_KEY` (32+ random characters)
+- `RIDER_HEARTBEAT_TTL_SECONDS=60`
+- `RATE_LIMIT_ENABLED=true` (`RATE_LIMIT_FAIL_OPEN=true`)
+- `BATCHING_ENABLED=false` / `SURGE_ENABLED=false` (toggleable feature flags)
 
-## 2. Environment Configuration
-Copy `.env.example` to `.env` and set production secrets:
-```bash
-cp .env.example .env
-```
-Key variables to review before production deployment:
-- `APP_ENV=production`
-- `JWT_SECRET_KEY` — Must be changed from the default example value
-- `PAYMENT_WEBHOOK_SECRET` — Must match your payment provider's HMAC-SHA256 secret
-- `DATABASE_URL` / `DATABASE_SYNC_URL` — PostgreSQL connection strings
-- `REDIS_URL` — Redis connection string
-- `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` — Tune according to Postgres `max_connections`
-- `DISPATCH_WORKER_CONCURRENCY` — Number of concurrent dispatch tasks per worker replica
-
-## 3. Running with Docker Compose (Local / Staging / Single-Node Production)
+## 2. Docker Compose Stack
 ```bash
 docker compose up -d --build
 ```
-This starts:
-1. `postgres` (PostgreSQL 16 with healthcheck)
-2. `redis` (Redis 7 with healthcheck)
-3. `migrate` (runs `alembic upgrade head` once DB is healthy)
-4. `api` (Uvicorn with 2 workers on port `8000`, healthchecked at `GET /health`)
-5. `worker` (Asynchronous Redis Streams dispatch worker, healthchecked via `worker:heartbeat`)
+Services:
+- `postgres` (`postgres:16-alpine`, persistent `pgdata` volume, `pg_isready` healthcheck)
+- `redis` (`redis:7-alpine`, `--appendonly yes` AOF persistence, `redisdata` volume, `redis-cli ping` healthcheck)
+- `migrate` (runs `alembic upgrade head` including `0002_phase2_hardening`)
+- `api` (Uvicorn 2 workers, non-root `appuser`, `GET /health` healthcheck)
+- `worker` (async dispatch + outbox relay + offer expiration + reconciliation, non-root `appuser`, Redis `worker:heartbeat` healthcheck)
 
-## 4. Verifying Deployment
-1. Check container health:
-   ```bash
-   docker compose ps
-   ```
-2. Verify API & dependency health:
-   ```bash
-   curl -fsS http://localhost:8000/health
-   ```
-   Expected: `{"status":"ok","service":"Tomato Live","postgres":"ok","redis":"ok","worker_active":true}`
-3. Run database migration status check:
-   ```bash
-   docker compose run --rm migrate alembic current
-   ```
-
-## 5. Scaling Workers & Zero-Downtime Restarts
-- Scale dispatch workers horizontally:
-  ```bash
-  docker compose up -d --scale worker=2
-  ```
-- Each worker uses a unique consumer name (`worker-<pid>`) in the `dispatch_workers` Redis consumer group and runs `XAUTOCLAIM` on startup and every 3 seconds to recover unacknowledged messages from crashed replicas.
+## 3. Public Repository Security
+- `.env` is excluded via `.gitignore`.
+- No live LLM keys or production credentials are committed in Git history.

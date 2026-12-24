@@ -18,6 +18,16 @@ class DispatchOfferResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RiderOfferItem(BaseModel):
+    offer_id: uuid.UUID
+    order_id: uuid.UUID
+    expires_at: datetime | None = None
+
+
+class RiderOffersListResponse(BaseModel):
+    offers: list[RiderOfferItem]
+
+
 class DispatchMetricsResponse(BaseModel):
     stream_length: int
     pending_messages: int

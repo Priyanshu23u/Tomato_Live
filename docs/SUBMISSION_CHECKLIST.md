@@ -1,14 +1,10 @@
-# Tomato Live — Competition Submission Checklist
+# Tomato Live — Phase 2 Submission Checklist
 
-- [x] **Real PostgreSQL & Redis Stack**: Docker Compose configured with `postgres:16-alpine`, `redis:7-alpine`, `migrate`, `api`, and `worker`.
-- [x] **Database Migrations**: Alembic `0001_initial_schema` with `CheckConstraint` on rider capacity and partial `UNIQUE` index (`uq_active_order_assignment`) preventing double assignment.
-- [x] **Authentication & RBAC**: JWT bearer auth + role-based access control + evaluation actor endpoints.
-- [x] **Order Management & Webhooks**: State machine validation, `Idempotency-Key` persistence, and HMAC-SHA256 payment webhook verification.
-- [x] **Rider Geo & Offline Detection**: Redis `GEOADD`/`GEOSEARCH` + heartbeat TTL expiration.
-- [x] **Async Dispatch Worker**: Redis Streams consumer group, `XAUTOCLAIM` crash recovery, `SELECT ... FOR UPDATE` + `SKIP LOCKED` transactional assignment.
-- [x] **SSE Live Tracking & Dynamic ETA**: Redis Pub/Sub-backed `text/event-stream` with Haversine dynamic ETA.
-- [x] **Grounded AI Support**: Live DB tool calling with deterministic fallback.
-- [x] **120s Simulator Benchmark (100 riders, 300 orders, capacity 2)**: Executed and verified with `0` double-assignment violations, `0` capacity violations, `0.0%` API error rate, and `100.0%` completion.
-- [x] **Health Checks & Worker Restart Recovery**: Verified `docker compose ps` `(healthy)` across all 4 services and `docker compose restart worker` recovery.
-- [x] **Tests, Linting & Formatting**: `pytest`, `ruff check`, and `ruff format --check` all passing.
-- [x] **README Updated**: Actual measured results and reproducible commands documented.
+- [x] **M1–M2 Evaluator API Contracts & Auth**: `/api/eval/actors`, `/api/orders`, `/api/orders/{id}`, `/api/orders/{id}/status`, `/api/orders/{id}/track`, `/api/riders/{id}/location`, `/api/riders/{id}/offers`, `/api/riders/{id}/offers/{offerId}/accept`, `/api/payments/webhook`, `/api/support/ask`, `/docs`.
+- [x] **M3–M4 Transactional Dispatch & Outbox**: Partial unique indexes (`uq_active_order_assignment`, `uq_pending_offer_per_order`), `ck_rider_active_within_capacity`, deadlock-free lock order, transactional outbox + relay + reconciliation, DB wall-clock expiration cleanup.
+- [x] **M5 Payment Webhook Security**: `X-Signature: t=...,v1=...`, constant-time HMAC-SHA256, replay window, amount check, duplicate event/payment protection, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`.
+- [x] **M6 Location & Offline Detection**: 60s heartbeat TTL, monotonic server timestamps, Redis-cached live coordinates, stale GEO cleanup.
+- [x] **M7 SSE & ETA**: Subscribe-before-snapshot ordering, `X-Accel-Buffering: no`, Haversine ETA without fabricating stale `PICKED_UP` ETAs.
+- [x] **G1–G2 Grounded AI Support**: Read-only tools (`get_order_details`, `get_order_timeline`, `get_rider_tracking`, `classify_delay_reason`), ownership checks, mocked LLM tool-call orchestration test + deterministic fallback.
+- [x] **Bonus 1–3**: Redis sliding-window rate limiting (`429` + `Retry-After`), Route-Aware Batching (`BATCHING_ENABLED`), Surge-Aware Dispatch (`SURGE_ENABLED`, `/api/dispatch/surge`).
+- [x] **Verification**: 25/25 `pytest` tests passing, `ruff check` & `ruff format --check` passing, 4 benchmark scenarios + PostgreSQL invariants verified.

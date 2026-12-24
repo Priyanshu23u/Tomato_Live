@@ -46,9 +46,10 @@ async def track_order(
     order_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
 ) -> OrderTrackingResponse:
     await get_order_for_user(db, order_id, current_user)
-    return await get_order_tracking(db, order_id)
+    return await get_order_tracking(db, order_id, redis=redis)
 
 
 @router.post("/{order_id}/pickup", response_model=OrderResponse)

@@ -64,7 +64,7 @@ async def test_order_idempotency_and_signed_webhook(client: AsyncClient):
     )
     assert bad_wh.status_code == 401
 
-    # Valid webhook transitions order to DISPATCHING
+    # Valid webhook transitions order to READY
     sig = compute_webhook_signature(wh_bytes)
     good_wh = await client.post(
         "/api/v1/webhooks/payment",
@@ -72,4 +72,4 @@ async def test_order_idempotency_and_signed_webhook(client: AsyncClient):
         headers={"Content-Type": "application/json", "X-Signature": sig},
     )
     assert good_wh.status_code == 200
-    assert good_wh.json()["order_status"] == "DISPATCHING"
+    assert good_wh.json()["order_status"] == "READY"

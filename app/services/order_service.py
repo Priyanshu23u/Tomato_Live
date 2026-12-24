@@ -8,22 +8,24 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.core.eta import calculate_dynamic_eta_minutes
 from app.core.exceptions import (
+    AppError,
     ConflictError,
     ForbiddenError,
     InvalidTransitionError,
     NotFoundError,
 )
 from app.metrics import metrics
-from app.models.dispatch import OrderAssignment
+from app.models.dispatch import DispatchOffer, OfferStatus, OrderAssignment
 from app.models.idempotency import IdempotencyRecord
 from app.models.order import VALID_ORDER_TRANSITIONS, Order, OrderStatus
+from app.models.outbox import OutboxEvent
 from app.models.restaurant import Restaurant
 from app.models.rider import Rider
 from app.models.user import User, UserRole
 from app.schemas.order import OrderCreateRequest, OrderResponse, OrderTrackingResponse
+from app.services.outbox_service import publish_pending_outbox_events
 from app.services.sse_service import publish_order_event
 
 
@@ -32,25 +34,15 @@ def _hash_payload(data: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-async def enqueue_order_dispatch(redis: Redis, order_id: uuid.UUID) -> str:
-    settings = get_settings()
-    msg_id = await redis.xadd(
-        settings.REDIS_STREAM_DISPATCH,
-        {"order_id": str(order_id)},
-    )
-    metrics.inc("dispatch_enqueued")
-    return msg_id
-
-
 async def create_order(
     db: AsyncSession,
     redis: Redis,
     customer: User,
     payload: OrderCreateRequest,
     idempotency_key: str | None = None,
+    route_path: str = "/api/orders",
 ) -> OrderResponse:
     req_hash = _hash_payload(payload.model_dump())
-    path = "/api/v1/orders"
     method = "POST"
 
     if idempotency_key:
@@ -58,7 +50,7 @@ async def create_order(
             select(IdempotencyRecord).where(
                 IdempotencyRecord.idempotency_key == idempotency_key,
                 IdempotencyRecord.method == method,
-                IdempotencyRecord.path == path,
+                IdempotencyRecord.path == route_path,
             )
         )
         rec = existing.scalar_one_or_none()
@@ -74,12 +66,20 @@ async def create_order(
     if not restaurant.is_open:
         raise ConflictError("Restaurant is currently closed")
 
-    total_cents = sum(item.quantity * item.price_cents for item in payload.items)
-    now = datetime.now(UTC)
+    if payload.items:
+        total_cents = sum(item.quantity * item.price_cents for item in payload.items)
+        items_json = [item.model_dump() for item in payload.items]
+    elif payload.total is not None:
+        total_cents = payload.total
+        items_json = [{"name": "Order", "quantity": 1, "price_cents": total_cents}]
+    elif payload.amount is not None:
+        total_cents = payload.amount
+        items_json = [{"name": "Order", "quantity": 1, "price_cents": total_cents}]
+    else:
+        raise AppError(status_code=422, detail="Order must include items or total")
 
-    initial_status = (
-        OrderStatus.DISPATCHING if payload.auto_confirm else OrderStatus.PAYMENT_PENDING
-    )
+    now = datetime.now(UTC)
+    initial_status = OrderStatus.READY if payload.auto_confirm else OrderStatus.PAYMENT_PENDING
     payment_status = "SUCCEEDED" if payload.auto_confirm else "PENDING"
 
     order = Order(
@@ -90,12 +90,22 @@ async def create_order(
         delivery_lat=payload.delivery_lat,
         delivery_lng=payload.delivery_lng,
         delivery_address=payload.delivery_address,
-        items_json=[item.model_dump() for item in payload.items],
+        items_json=items_json,
         payment_status=payment_status,
         confirmed_at=now if payload.auto_confirm else None,
     )
     db.add(order)
     await db.flush()
+
+    if order.status == OrderStatus.READY:
+        db.add(
+            OutboxEvent(
+                aggregate_type="order",
+                aggregate_id=order.id,
+                event_type="order.ready",
+                payload={"order_id": str(order.id)},
+            )
+        )
 
     response_obj = OrderResponse.model_validate(order)
 
@@ -103,7 +113,7 @@ async def create_order(
         record = IdempotencyRecord(
             idempotency_key=idempotency_key,
             method=method,
-            path=path,
+            path=route_path,
             request_hash=req_hash,
             status_code=201,
             response_body=response_obj.model_dump(mode="json"),
@@ -117,7 +127,7 @@ async def create_order(
                 select(IdempotencyRecord).where(
                     IdempotencyRecord.idempotency_key == idempotency_key,
                     IdempotencyRecord.method == method,
-                    IdempotencyRecord.path == path,
+                    IdempotencyRecord.path == route_path,
                 )
             )
             rec = dup.scalar_one_or_none()
@@ -130,14 +140,18 @@ async def create_order(
     await db.refresh(order)
     metrics.inc("orders_created")
 
-    if order.status == OrderStatus.DISPATCHING:
-        await enqueue_order_dispatch(redis, order.id)
-        await publish_order_event(
-            redis,
-            order.id,
-            "order_status",
-            {"status": order.status.value, "payment_status": order.payment_status},
-        )
+    if order.status == OrderStatus.READY:
+        try:
+            await publish_pending_outbox_events(db, redis, batch_size=5)
+            await publish_order_event(
+                redis,
+                order.id,
+                "order_status",
+                {"status": order.status.value, "payment_status": order.payment_status},
+            )
+        except Exception:
+            # Outbox relay will recover unpublished events
+            pass
 
     return OrderResponse.model_validate(order)
 
@@ -152,26 +166,49 @@ async def get_order_for_user(db: AsyncSession, order_id: uuid.UUID, user: User) 
     return order
 
 
-async def _release_active_assignment(db: AsyncSession, order_id: uuid.UUID, reason: str) -> None:
+async def _release_order_reservations_and_assignments(
+    db: AsyncSession, order_id: uuid.UUID, reason: str
+) -> None:
+    """
+    Release any PENDING DispatchOffer or active OrderAssignment for order_id.
+    Consistent lock order: (Order already locked) -> DispatchOffer -> OrderAssignment -> Rider.
+    """
+    now = datetime.now(UTC)
+    rider_ids_to_release: list[uuid.UUID] = []
+
+    offer_res = await db.execute(
+        select(DispatchOffer)
+        .where(DispatchOffer.order_id == order_id, DispatchOffer.status == OfferStatus.PENDING)
+        .with_for_update()
+    )
+    for offer in offer_res.scalars().all():
+        offer.status = OfferStatus.EXPIRED
+        offer.responded_at = now
+        rider_ids_to_release.append(offer.rider_id)
+
     assign_res = await db.execute(
         select(OrderAssignment)
         .where(OrderAssignment.order_id == order_id, OrderAssignment.is_active.is_(True))
         .with_for_update()
     )
-    assignment = assign_res.scalar_one_or_none()
-    if assignment is None:
-        return
+    for assignment in assign_res.scalars().all():
+        assignment.is_active = False
+        assignment.completed_at = now
+        assignment.released_reason = reason
+        rider_ids_to_release.append(assignment.rider_id)
 
-    assignment.is_active = False
-    assignment.completed_at = datetime.now(UTC)
-    assignment.released_reason = reason
-
-    rider_res = await db.execute(
-        select(Rider).where(Rider.id == assignment.rider_id).with_for_update()
-    )
-    rider = rider_res.scalar_one_or_none()
-    if rider is not None and rider.active_orders_count > 0:
-        rider.active_orders_count -= 1
+    if rider_ids_to_release:
+        riders_res = await db.execute(
+            select(Rider)
+            .where(Rider.id.in_(set(rider_ids_to_release)))
+            .order_by(Rider.id.asc())
+            .with_for_update()
+        )
+        rider_map = {r.id: r for r in riders_res.scalars().all()}
+        for rid in rider_ids_to_release:
+            rider = rider_map.get(rid)
+            if rider is not None and rider.active_orders_count > 0:
+                rider.active_orders_count -= 1
 
 
 async def transition_order_status(
@@ -189,6 +226,9 @@ async def transition_order_status(
     if target_status == order.status:
         return order
 
+    if target_status == OrderStatus.ACCEPTED and order.payment_status != "SUCCEEDED":
+        raise InvalidTransitionError("Unpaid order cannot transition to ACCEPTED")
+
     allowed = VALID_ORDER_TRANSITIONS.get(order.status, set())
     if target_status not in allowed:
         raise InvalidTransitionError(
@@ -201,35 +241,58 @@ async def transition_order_status(
         if target_status != OrderStatus.CANCELLED:
             raise ForbiddenError("Customers can only cancel orders")
 
+    if actor is not None and actor.role == UserRole.RIDER:
+        if target_status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERED):
+            rider_res = await db.execute(select(Rider).where(Rider.user_id == actor.id))
+            rider = rider_res.scalar_one_or_none()
+            if rider is None or order.assigned_rider_id != rider.id:
+                raise ForbiddenError("Order is not assigned to this rider")
+
     now = datetime.now(UTC)
     order.status = target_status
 
-    if target_status == OrderStatus.CONFIRMED:
-        order.confirmed_at = now
+    if target_status in (OrderStatus.CONFIRMED, OrderStatus.READY):
+        order.confirmed_at = order.confirmed_at or now
         order.payment_status = "SUCCEEDED"
+        if target_status == OrderStatus.READY:
+            db.add(
+                OutboxEvent(
+                    aggregate_type="order",
+                    aggregate_id=order.id,
+                    event_type="order.ready",
+                    payload={"order_id": str(order.id)},
+                )
+            )
     elif target_status == OrderStatus.PICKED_UP:
         order.picked_up_at = now
     elif target_status == OrderStatus.DELIVERED:
         order.delivered_at = now
-        await _release_active_assignment(db, order.id, reason="delivered")
+        await _release_order_reservations_and_assignments(db, order.id, reason="delivered")
         metrics.inc("orders_delivered")
     elif target_status == OrderStatus.CANCELLED:
         order.cancelled_at = now
-        await _release_active_assignment(db, order.id, reason="cancelled")
+        await _release_order_reservations_and_assignments(db, order.id, reason="cancelled")
         metrics.inc("orders_cancelled")
 
     await db.commit()
     await db.refresh(order)
 
-    await publish_order_event(
-        redis,
-        order.id,
-        "order_status",
-        {
-            "status": order.status.value,
-            "assigned_rider_id": str(order.assigned_rider_id) if order.assigned_rider_id else None,
-        },
-    )
+    try:
+        if target_status == OrderStatus.READY:
+            await publish_pending_outbox_events(db, redis, batch_size=5)
+        await publish_order_event(
+            redis,
+            order.id,
+            "order_status",
+            {
+                "status": order.status.value,
+                "assigned_rider_id": (
+                    str(order.assigned_rider_id) if order.assigned_rider_id else None
+                ),
+            },
+        )
+    except Exception:
+        pass
     return order
 
 
@@ -239,49 +302,98 @@ async def process_payment_webhook(
     event_id: str,
     event_type: str,
     order_id: uuid.UUID,
+    expected_amount: int | None = None,
+    route_path: str = "/api/payments/webhook",
 ) -> dict:
-    # Idempotent by event_id
     existing = await db.execute(
         select(IdempotencyRecord).where(
             IdempotencyRecord.idempotency_key == event_id,
             IdempotencyRecord.method == "WEBHOOK",
-            IdempotencyRecord.path == "/api/v1/webhooks/payment",
+            IdempotencyRecord.path == route_path,
         )
     )
     rec = existing.scalar_one_or_none()
     if rec is not None:
-        return rec.response_body
+        return {**rec.response_body, "idempotent_replay": True}
 
     res = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = res.scalar_one_or_none()
     if order is None:
         raise NotFoundError("Order not found")
 
-    now = datetime.now(UTC)
-    should_enqueue = False
+    if expected_amount is not None and expected_amount != order.total_amount_cents:
+        raise AppError(
+            status_code=400,
+            detail=(
+                f"Payment amount {expected_amount} does not match order total "
+                f"{order.total_amount_cents}"
+            ),
+        )
 
-    if event_type == "payment_succeeded":
-        if order.status in (OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING):
+    now = datetime.now(UTC)
+    should_publish = False
+    is_success = event_type in ("payment_succeeded", "payment.succeeded")
+    is_failure = event_type in ("payment_failed", "payment.failed")
+
+    if is_success:
+        if order.payment_status == "SUCCEEDED" or order.payment_event_id is not None:
+            # Different event_id for an already-paid order: do not create duplicate side effects
+            resp_body = {
+                "status": "already_paid",
+                "event_id": event_id,
+                "order_id": str(order.id),
+                "order_status": order.status.value,
+            }
+        elif order.status in (OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING):
             order.payment_status = "SUCCEEDED"
+            order.payment_event_id = event_id
             order.confirmed_at = now
-            order.status = OrderStatus.DISPATCHING
-            should_enqueue = True
-    elif event_type == "payment_failed":
+            order.status = OrderStatus.READY
+            db.add(
+                OutboxEvent(
+                    aggregate_type="order",
+                    aggregate_id=order.id,
+                    event_type="order.ready",
+                    payload={"order_id": str(order.id)},
+                )
+            )
+            should_publish = True
+            resp_body = {
+                "status": "processed",
+                "event_id": event_id,
+                "order_id": str(order.id),
+                "order_status": order.status.value,
+            }
+        else:
+            resp_body = {
+                "status": "ignored",
+                "event_id": event_id,
+                "order_id": str(order.id),
+                "order_status": order.status.value,
+            }
+    elif is_failure:
         if order.status in (OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING):
             order.payment_status = "FAILED"
             order.status = OrderStatus.FAILED
+        resp_body = {
+            "status": "processed",
+            "event_id": event_id,
+            "order_id": str(order.id),
+            "order_status": order.status.value,
+        }
+    else:
+        resp_body = {
+            "status": "ignored",
+            "event_id": event_id,
+            "order_id": str(order.id),
+            "order_status": order.status.value,
+        }
 
-    resp_body = {
-        "status": "processed",
-        "event_id": event_id,
-        "order_id": str(order.id),
-        "order_status": order.status.value,
-    }
     db.add(
         IdempotencyRecord(
             idempotency_key=event_id,
             method="WEBHOOK",
-            path="/api/v1/webhooks/payment",
+            path=route_path,
             request_hash=_hash_payload({"event_id": event_id, "order_id": str(order_id)}),
             status_code=200,
             response_body=resp_body,
@@ -291,20 +403,37 @@ async def process_payment_webhook(
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        return resp_body
-
-    if should_enqueue:
-        await enqueue_order_dispatch(redis, order.id)
-        await publish_order_event(
-            redis,
-            order.id,
-            "order_status",
-            {"status": order.status.value, "payment_status": order.payment_status},
+        dup = await db.execute(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.idempotency_key == event_id,
+                IdempotencyRecord.method == "WEBHOOK",
+                IdempotencyRecord.path == route_path,
+            )
         )
+        dup_rec = dup.scalar_one_or_none()
+        if dup_rec is not None:
+            return {**dup_rec.response_body, "idempotent_replay": True}
+        return {**resp_body, "idempotent_replay": True}
+
+    if should_publish:
+        try:
+            await publish_pending_outbox_events(db, redis, batch_size=5)
+            await publish_order_event(
+                redis,
+                order.id,
+                "order_status",
+                {"status": order.status.value, "payment_status": order.payment_status},
+            )
+        except Exception:
+            pass
     return resp_body
 
 
-async def get_order_tracking(db: AsyncSession, order_id: uuid.UUID) -> OrderTrackingResponse:
+async def get_order_tracking(
+    db: AsyncSession, order_id: uuid.UUID, redis: Redis | None = None
+) -> OrderTrackingResponse:
+    from app.services.rider_service import get_live_rider_location
+
     res = await db.execute(select(Order).where(Order.id == order_id))
     order = res.scalar_one_or_none()
     if order is None:
@@ -315,12 +444,15 @@ async def get_order_tracking(db: AsyncSession, order_id: uuid.UUID) -> OrderTrac
 
     rider_lat = None
     rider_lng = None
+    rider_stale = False
     if order.assigned_rider_id is not None:
         rider_res = await db.execute(select(Rider).where(Rider.id == order.assigned_rider_id))
         rider = rider_res.scalar_one_or_none()
         if rider is not None:
-            rider_lat = rider.last_lat
-            rider_lng = rider.last_lng
+            if redis is not None:
+                rider_lat, rider_lng, rider_stale = await get_live_rider_location(redis, rider)
+            else:
+                rider_lat, rider_lng = rider.last_lat, rider.last_lng
 
     eta_info = calculate_dynamic_eta_minutes(
         order_status=order.status.value,
@@ -331,6 +463,7 @@ async def get_order_tracking(db: AsyncSession, order_id: uuid.UUID) -> OrderTrac
         prep_time_minutes=restaurant.prep_time_minutes,
         rider_lat=rider_lat,
         rider_lng=rider_lng,
+        rider_location_stale=rider_stale,
     )
     return OrderTrackingResponse(
         order_id=order.id,
@@ -339,5 +472,7 @@ async def get_order_tracking(db: AsyncSession, order_id: uuid.UUID) -> OrderTrac
         rider_lat=rider_lat,
         rider_lng=rider_lng,
         eta_minutes=eta_info["eta_minutes"],
+        eta_available=eta_info["eta_available"],
+        location_status=eta_info["location_status"],
         distance_km=eta_info["distance_km"],
     )

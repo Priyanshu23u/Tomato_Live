@@ -13,7 +13,9 @@ class OrderStatus(str, enum.Enum):
     CREATED = "CREATED"
     PAYMENT_PENDING = "PAYMENT_PENDING"
     CONFIRMED = "CONFIRMED"
+    READY = "READY"
     DISPATCHING = "DISPATCHING"
+    ACCEPTED = "ACCEPTED"
     ASSIGNED = "ASSIGNED"
     PICKED_UP = "PICKED_UP"
     DELIVERED = "DELIVERED"
@@ -23,22 +25,43 @@ class OrderStatus(str, enum.Enum):
 
 VALID_ORDER_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     OrderStatus.CREATED: {OrderStatus.PAYMENT_PENDING, OrderStatus.CANCELLED},
-    OrderStatus.PAYMENT_PENDING: {OrderStatus.CONFIRMED, OrderStatus.CANCELLED, OrderStatus.FAILED},
-    OrderStatus.CONFIRMED: {OrderStatus.DISPATCHING, OrderStatus.CANCELLED},
-    OrderStatus.DISPATCHING: {
-        OrderStatus.ASSIGNED,
+    OrderStatus.PAYMENT_PENDING: {
+        OrderStatus.CONFIRMED,
+        OrderStatus.READY,
         OrderStatus.CANCELLED,
         OrderStatus.FAILED,
+    },
+    OrderStatus.CONFIRMED: {OrderStatus.READY, OrderStatus.DISPATCHING, OrderStatus.CANCELLED},
+    OrderStatus.READY: {
+        OrderStatus.ACCEPTED,
+        OrderStatus.ASSIGNED,
+        OrderStatus.DISPATCHING,
+        OrderStatus.CANCELLED,
+        OrderStatus.FAILED,
+    },
+    OrderStatus.DISPATCHING: {
+        OrderStatus.ACCEPTED,
+        OrderStatus.ASSIGNED,
+        OrderStatus.READY,
+        OrderStatus.CANCELLED,
+        OrderStatus.FAILED,
+    },
+    OrderStatus.ACCEPTED: {
+        OrderStatus.PICKED_UP,
+        OrderStatus.READY,
+        OrderStatus.DISPATCHING,
+        OrderStatus.CANCELLED,
     },
     OrderStatus.ASSIGNED: {
         OrderStatus.PICKED_UP,
         OrderStatus.DISPATCHING,
+        OrderStatus.READY,
         OrderStatus.CANCELLED,
     },
     OrderStatus.PICKED_UP: {OrderStatus.DELIVERED, OrderStatus.CANCELLED},
     OrderStatus.DELIVERED: set(),
     OrderStatus.CANCELLED: set(),
-    OrderStatus.FAILED: {OrderStatus.DISPATCHING},
+    OrderStatus.FAILED: {OrderStatus.READY, OrderStatus.DISPATCHING},
 }
 
 
@@ -67,6 +90,7 @@ class Order(Base):
     delivery_address: Mapped[str] = mapped_column(String(255), nullable=False)
     items_json: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     payment_status: Mapped[str] = mapped_column(String(40), nullable=False, default="PENDING")
+    payment_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     assigned_rider_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("riders.id", ondelete="SET NULL"),

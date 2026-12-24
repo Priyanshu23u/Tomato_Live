@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.models.order import OrderStatus
 
@@ -16,9 +16,15 @@ class OrderCreateRequest(BaseModel):
     restaurant_id: uuid.UUID
     delivery_lat: float = Field(ge=-90.0, le=90.0)
     delivery_lng: float = Field(ge=-180.0, le=180.0)
-    delivery_address: str = Field(min_length=2, max_length=255)
-    items: list[OrderItem] = Field(min_length=1)
+    delivery_address: str = Field(default="Customer Address", min_length=1, max_length=255)
+    items: list[OrderItem] = Field(default_factory=list)
+    total: int | None = Field(default=None, ge=0)
+    amount: int | None = Field(default=None, ge=0)
     auto_confirm: bool = False
+
+
+class OrderStatusUpdateRequest(BaseModel):
+    status: OrderStatus
 
 
 class OrderResponse(BaseModel):
@@ -43,6 +49,11 @@ class OrderResponse(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @computed_field
+    @property
+    def total(self) -> int:
+        return self.total_amount_cents
+
 
 class OrderTrackingResponse(BaseModel):
     order_id: uuid.UUID
@@ -50,7 +61,9 @@ class OrderTrackingResponse(BaseModel):
     assigned_rider_id: uuid.UUID | None = None
     rider_lat: float | None = None
     rider_lng: float | None = None
-    eta_minutes: int
+    eta_minutes: int | None = None
+    eta_available: bool = True
+    location_status: str = "live"
     distance_km: float
 
 
@@ -59,3 +72,14 @@ class PaymentWebhookPayload(BaseModel):
     event_type: str = Field(pattern="^(payment_succeeded|payment_failed)$")
     order_id: uuid.UUID
     amount_cents: int = Field(ge=0)
+
+
+class EvaluatorPaymentData(BaseModel):
+    order_id: uuid.UUID
+    amount: int = Field(ge=0)
+
+
+class EvaluatorPaymentWebhookPayload(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    type: str = Field(pattern=r"^(payment\.succeeded|payment\.failed)$")
+    data: EvaluatorPaymentData

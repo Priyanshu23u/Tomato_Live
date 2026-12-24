@@ -1,67 +1,26 @@
 # Tomato Live — System Architecture
 
 ## 1. Overview
-**Tomato Live** is a real-time food delivery dispatch, live tracking, and grounded AI support backend built with **FastAPI**, **PostgreSQL**, **Redis**, **SQLAlchemy 2.0 (async)**, and **Alembic**.
+**Tomato Live** is a concurrency-safe real-time food delivery dispatch, live SSE tracking, and grounded AI support backend built with **FastAPI**, **PostgreSQL 16**, **Redis 7**, **SQLAlchemy 2.0 (async)**, and **Alembic**.
 
-The system is designed around strict correctness guarantees under high concurrency:
-- **Zero double-assignment**: An order can have at most one active assignment (`UNIQUE` partial index on `order_assignments(order_id) WHERE is_active = true`).
-- **Zero rider capacity violations**: A rider's active assignments never exceed `capacity` (default `2`), enforced transactionally via `SELECT ... FOR UPDATE` row-level locking on the `riders` row and atomic `active_orders_count` checks.
-- **Idempotent order creation & payment webhooks**: `Idempotency-Key` header persistence and HMAC-SHA256 webhook signature verification prevent duplicate orders or state corruption on retries.
+## 2. Database Constraints & Lock Ordering
+- **Zero Double Assignment**: Partial unique index `uq_active_order_assignment` on `order_assignments(order_id) WHERE is_active = true`.
+- **At Most One Pending Offer Per Order**: Partial unique index `uq_pending_offer_per_order` on `dispatch_offers(order_id) WHERE status = 'PENDING'`.
+- **Zero Rider Capacity Violations**: `CheckConstraint("active_orders_count >= 0 AND active_orders_count <= capacity")` (`ck_rider_active_within_capacity`).
+- **Deadlock-Free Lock Acquisition Order**: Every multi-table transaction acquires row locks (`SELECT ... FOR UPDATE`) in strict order: `Order -> DispatchOffer -> OrderAssignment -> Rider` (sorted by `Rider.id` when locking multiple riders).
 
-## 2. High-Level Components
+## 3. Transactional Outbox & Redis Streams Reliability
+1. When an order becomes `READY` (via `POST /api/payments/webhook` or `auto_confirm=True`), PostgreSQL commits both `orders.status = 'READY'` and an `outbox_events` row (`status = 'PENDING'`) in the **same atomic transaction**.
+2. An asynchronous outbox relay (`outbox_relay_loop` in the worker, plus best-effort inline relay) locks `PENDING` rows with `FOR UPDATE SKIP LOCKED` and publishes to Redis Stream `dispatch:orders`.
+3. Workers consume `dispatch:orders` via consumer group `dispatch_workers`, run `XAUTOCLAIM` to recover unacknowledged messages from crashed workers, and run `reconcile_stranded_orders` as a safety net for `READY` orders >10s old without offers or assignments.
+4. Redis runs with `--appendonly yes` (AOF persistence), and stream entries are never trimmed before acknowledgment.
 
-```
-+------------------+       HTTP / SSE        +-----------------------+
-| Clients /        | ----------------------> | FastAPI API Server    |
-| Simulator        | <---------------------- | (uvicorn, asyncpg)    |
-+------------------+                         +-----------+-----------+
-                                                         |
-                 +---------------------------------------+---------------------------------------+
-                 |                                       |                                       |
-                 v                                       v                                       v
-+--------------------------------+      +--------------------------------+      +--------------------------------+
-| PostgreSQL 16                  |      | Redis 7                        |      | Dispatch Worker                |
-| - Users, Restaurants, Riders   |      | - GEO: riders:geo              |      | - Redis Streams consumer group |
-| - Orders & State History       |      | - Heartbeat: rider:hb:{id}     |      | - XAUTOCLAIM crash recovery    |
-| - OrderAssignments (partial    |      | - Stream: dispatch:orders      |      | - Transactional DB reservation |
-|   unique index)                |      | - Pub/Sub: order:events:{id}   |      | - Offer TTL & retry loop       |
-| - IdempotencyRecords           |      +--------------------------------+      +--------------------------------+
-+--------------------------------+
-```
+## 4. Offer-Based Dispatch & Capacity Reservation
+1. Worker queries Redis `GEOSEARCH` (`riders:geo`), filters by 60s server-timestamp heartbeat (`rider:hb:{id}`), excludes riders who already had an expired/rejected offer for the order, and optionally evaluates **Route-Aware Batching** (`BATCHING_ENABLED`) and **Surge-Aware Radius Expansion** (`SURGE_ENABLED`).
+2. Worker reserves capacity (`riders.active_orders_count += 1`) and inserts a `PENDING` `DispatchOffer` (`expires_at = DB_NOW + TTL`).
+3. On `POST /api/riders/{id}/offers/{offerId}/accept`, DB wall-clock `expires_at > now()` is checked *after* acquiring `FOR UPDATE` locks. Expired offers commit cleanup (`EXPIRED`, capacity release, new `OutboxEvent`) **before** raising `HTTP 409`.
+4. `expire_stale_offers` periodically expires timed-out offers, releases capacity, and re-enqueues the order for the next nearest eligible rider.
 
-## 3. Core Flows
-
-### 3.1 Order Lifecycle & Idempotency
-1. Customer (or evaluation actor) sends `POST /api/v1/orders` with optional `Idempotency-Key`.
-2. If the key was previously processed for the same endpoint/user, the stored response is returned immediately.
-3. Order starts in `PAYMENT_PENDING` (or `CREATED` -> `PAYMENT_PENDING`).
-4. Payment provider sends `POST /api/v1/webhooks/payment` with `X-Signature` (HMAC-SHA256 over raw body).
-5. On `payment_succeeded`, order transitions to `CONFIRMED` -> `DISPATCHING` and is enqueued into Redis Stream `dispatch:orders`.
-
-### 3.2 Rider Location Ingestion & Offline Detection
-1. Riders send `POST /api/v1/riders/location` with `(lat, lng)`.
-2. API updates Redis GEO (`GEOADD riders:geo lng lat rider_id`) and sets a heartbeat key (`SETEX rider:hb:{id} TTL 1`), and updates `riders` table (`last_lat`, `last_lng`, `last_seen_at`, `is_online=true`).
-3. A rider is considered dispatch-eligible only if `is_online=true`, `rider:hb:{id}` exists in Redis (or `last_seen_at` within TTL), and `active_orders_count < capacity`.
-
-### 3.3 Asynchronous Dispatch & Concurrency Guarantees
-1. Dispatch worker consumes from Redis Stream `dispatch:orders` using a consumer group (`dispatch_workers`).
-2. On startup and periodically, the worker runs `XAUTOCLAIM` to recover unacknowledged messages from crashed workers.
-3. For an order in `DISPATCHING`:
-   - Worker queries Redis `GEOSEARCH` around the restaurant's `(lat, lng)` within `DISPATCH_SEARCH_RADIUS_KM`.
-   - Filters candidates with active heartbeat keys.
-   - Opens a PostgreSQL transaction:
-     - Locks the `orders` row (`SELECT ... FOR UPDATE`). Verifies status is `DISPATCHING` and no active `OrderAssignment` exists.
-     - Locks the candidate `riders` row (`SELECT ... FOR UPDATE NOWAIT` or `FOR UPDATE`). Verifies `is_online=true` and `active_orders_count < capacity`.
-     - Either creates a `DispatchOffer` (if manual accept flow) or directly reserves capacity & creates an active `OrderAssignment` (for auto-dispatch / fast-accept mode) while incrementing `riders.active_orders_count` atomically and transitioning order to `ASSIGNED`.
-   - Publishes an event to Redis Pub/Sub `order:events:{order_id}` for SSE subscribers.
-4. When a rider picks up (`PICKED_UP`) and delivers (`DELIVERED`) the order, `OrderAssignment.is_active` becomes `false` and `riders.active_orders_count` is decremented atomically inside the transaction.
-
-### 3.4 SSE Live Tracking & Dynamic ETA
-- `GET /api/v1/orders/{order_id}/events` opens a `text/event-stream` response.
-- Emits an initial snapshot (current status, rider location, dynamic ETA) and then streams real-time updates from Redis Pub/Sub `order:events:{order_id}` with periodic heartbeats.
-- Dynamic ETA uses Haversine distance (rider -> restaurant -> customer, or rider -> customer once `PICKED_UP`) divided by effective speed (km/h) plus a preparation buffer when `CONFIRMED`/`DISPATCHING`/`ASSIGNED`.
-
-### 3.5 Grounded AI Support
-- `POST /api/v1/support/chat` accepts a customer question and optional `order_id`.
-- Uses a structured tool-calling layer (`get_order_status`, `get_order_eta`, `check_cancel_eligibility`, `request_order_cancel`) backed directly by PostgreSQL/Redis services.
-- If `LLM_API_KEY` is configured, it invokes the LLM with tool definitions; otherwise (and on any LLM error), it runs a deterministic intent-and-tool-calling engine that always grounds responses in live database state.
+## 5. SSE Tracking, ETA & Grounded AI Support
+- `GET /api/orders/{id}/track` subscribes to Redis Pub/Sub *before* emitting the initial `snapshot` event to prevent missed transitions, sets `Cache-Control: no-cache` and `X-Accel-Buffering: no`, and uses Haversine ETA (returning `eta_available=False` rather than fabricating ETA when `PICKED_UP` rider GPS is missing or stale >60s).
+- `POST /api/support/ask` uses read-only tools (`get_order_details`, `get_order_timeline`, `get_rider_tracking`, `classify_delay_reason`) with strict customer ownership validation and deterministic fallback.

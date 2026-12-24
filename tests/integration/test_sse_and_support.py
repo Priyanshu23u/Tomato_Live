@@ -45,21 +45,22 @@ async def test_tracking_eta_and_grounded_support(client: AsyncClient):
     sup_eta = await client.post(
         "/api/v1/support/chat",
         headers={"Authorization": f"Bearer {cust_token}"},
-        json={"message": "What is my ETA?", "order_id": order_id},
+        json={"message": "Where is my order?", "order_id": order_id},
     )
     assert sup_eta.status_code == 200
     body = sup_eta.json()
     assert body["grounded"] is True
-    assert any(tc["tool_name"] == "get_order_eta" for tc in body["tool_calls"])
+    assert any(tc["tool_name"] == "get_rider_tracking" for tc in body["tool_calls"])
+    assert "facts" in body
 
-    # Grounded AI support cancel
-    sup_cancel = await client.post(
-        "/api/v1/support/chat",
+    # Grounded AI support delay reason query
+    sup_delay = await client.post(
+        "/api/support/ask",
         headers={"Authorization": f"Bearer {cust_token}"},
-        json={"message": "Please cancel my order now", "order_id": order_id},
+        json={"question": "Why is my order late?", "order_id": order_id},
     )
-    assert sup_cancel.status_code == 200
-    assert "CANCELLED" in sup_cancel.json()["reply"]
+    assert sup_delay.status_code == 200
+    assert any(tc["tool_name"] == "classify_delay_reason" for tc in sup_delay.json()["tool_calls"])
 
 
 @pytest.mark.asyncio

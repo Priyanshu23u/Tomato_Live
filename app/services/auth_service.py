@@ -1,3 +1,6 @@
+import random
+import uuid
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,9 +11,13 @@ from app.models.rider import Rider
 from app.models.user import User, UserRole
 from app.schemas.auth import (
     EvalActorResponse,
+    EvalActorsBulkRequest,
+    EvalActorsBulkResponse,
+    EvalActorTokenItem,
     EvalCustomerCreate,
     EvalRestaurantCreate,
     EvalRiderCreate,
+    EvalRiderItem,
     LoginRequest,
     RegisterRequest,
     TokenResponse,
@@ -157,3 +164,89 @@ async def create_eval_rider(db: AsyncSession, payload: EvalRiderCreate) -> EvalA
 
     token = create_access_token(subject=str(user.id), role=user.role.value)
     return EvalActorResponse(user_id=user.id, actor_id=rider.id, role=user.role, access_token=token)
+
+
+async def create_eval_actors_bulk(
+    db: AsyncSession,
+    payload: EvalActorsBulkRequest,
+) -> EvalActorsBulkResponse:
+    """Provision riders, restaurants, and customers in bulk for evaluation."""
+    tag = uuid.uuid4().hex[:8]
+    pw_hash = hash_password("evalpass123")
+
+    riders_out: list[EvalRiderItem] = []
+    restaurants_out: list[EvalActorTokenItem] = []
+    customers_out: list[EvalActorTokenItem] = []
+
+    for i in range(payload.riders):
+        user = User(
+            email=f"eval_rider_{tag}_{i}@example.com",
+            password_hash=pw_hash,
+            full_name=f"Eval Rider {i}",
+            role=UserRole.RIDER,
+        )
+        db.add(user)
+        await db.flush()
+        rider = Rider(
+            user_id=user.id,
+            name=user.full_name,
+            capacity=payload.rider_capacity,
+            last_lat=payload.near.lat + random.uniform(-0.015, 0.015),
+            last_lng=payload.near.lng + random.uniform(-0.015, 0.015),
+        )
+        db.add(rider)
+        await db.flush()
+        token = create_access_token(
+            subject=str(user.id),
+            role=UserRole.RIDER.value,
+            extra_claims={"actor_id": str(rider.id)},
+        )
+        riders_out.append(EvalRiderItem(id=rider.id, token=token, capacity=rider.capacity))
+
+    for i in range(payload.restaurants):
+        user = User(
+            email=f"eval_rest_{tag}_{i}@example.com",
+            password_hash=pw_hash,
+            full_name=f"Eval Owner {i}",
+            role=UserRole.RESTAURANT,
+        )
+        db.add(user)
+        await db.flush()
+        rest = Restaurant(
+            owner_id=user.id,
+            name=f"Eval Restaurant {i}",
+            lat=payload.near.lat + random.uniform(-0.015, 0.015),
+            lng=payload.near.lng + random.uniform(-0.015, 0.015),
+            prep_time_minutes=10,
+        )
+        db.add(rest)
+        await db.flush()
+        token = create_access_token(
+            subject=str(user.id),
+            role=UserRole.RESTAURANT.value,
+            extra_claims={"actor_id": str(rest.id)},
+        )
+        restaurants_out.append(EvalActorTokenItem(id=rest.id, token=token))
+
+    for i in range(payload.customers):
+        user = User(
+            email=f"eval_cust_{tag}_{i}@example.com",
+            password_hash=pw_hash,
+            full_name=f"Eval Customer {i}",
+            role=UserRole.CUSTOMER,
+        )
+        db.add(user)
+        await db.flush()
+        token = create_access_token(
+            subject=str(user.id),
+            role=UserRole.CUSTOMER.value,
+            extra_claims={"actor_id": str(user.id)},
+        )
+        customers_out.append(EvalActorTokenItem(id=user.id, token=token))
+
+    await db.commit()
+    return EvalActorsBulkResponse(
+        riders=riders_out,
+        restaurants=restaurants_out,
+        customers=customers_out,
+    )
