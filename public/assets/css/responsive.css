@@ -1,0 +1,35 @@
+@media (max-width: 991.98px) {
+  .tl-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .tl-sidebar {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--tl-border);
+    padding: 0.65rem 1rem;
+  }
+
+  .tl-nav-link {
+    white-space: nowrap;
+  }
+
+  .tl-main {
+    padding: 1rem;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .tl-map {
+    height: 260px;
+  }
+
+  .tl-kpi-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .tl-msg {
+    max-width: 94%;
+  }
+}

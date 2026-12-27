@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tomato Live — Real-Time Delivery Dispatch &amp; AI Operations</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+      rel="stylesheet"
+    />
+    <link href="/assets/css/style.css" rel="stylesheet" />
+    <link href="/assets/css/responsive.css" rel="stylesheet" />
+  </head>
+  <body>
+    <nav class="navbar navbar-expand-lg tl-navbar px-3">
+      <div class="container-fluid">
+        <a class="navbar-brand tl-brand" href="/index.html">
+          <i class="bi bi-geo-alt-fill"></i> Tomato Live
+        </a>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <span id="live-health-badge" class="tl-badge tl-badge-muted">Checking /health...</span>
+          <a href="/demo.html" class="btn btn-sm btn-outline-tomato">Demo Center</a>
+          <a href="/docs" class="btn btn-sm btn-outline-secondary">Swagger /docs</a>
+          <a href="/login.html" class="btn btn-sm btn-tomato">Sign In</a>
+          <button id="theme-toggle" class="btn btn-sm btn-outline-secondary" aria-label="Toggle theme">
+            <i class="bi bi-moon-stars"></i>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <main class="container py-5">
+      <div class="row align-items-center g-4 mb-5">
+        <div class="col-lg-7">
+          <span class="tl-badge tl-badge-ok mb-3">Concurrency-Safe Real-Time Logistics</span>
+          <h1 class="display-5 fw-bold mb-3">
+            Intelligent Order Dispatch, Live SSE Tracking &amp; Grounded AI Support
+          </h1>
+          <p class="lead tl-muted mb-4">
+            Built with FastAPI, PostgreSQL row-level locking &amp; transactional outbox, Redis
+            Streams &amp; GEO, Server-Sent Events, and Groq tool-calling AI.
+          </p>
+          <div class="d-flex gap-2 flex-wrap">
+            <a href="/demo.html" class="btn btn-tomato btn-lg">
+              <i class="bi bi-play-circle me-1"></i> Launch Guided Demo
+            </a>
+            <a href="/register.html" class="btn btn-outline-tomato btn-lg">Create Account</a>
+            <a
+              href="https://github.com/Priyanshu23u/Tomato_Live"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outline-secondary btn-lg"
+            >
+              <i class="bi bi-github me-1"></i> GitHub
+            </a>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="tl-card">
+            <h5 class="fw-bold mb-3">Role Entry Points</h5>
+            <div class="d-grid gap-2">
+              <a href="/customer.html" class="btn btn-outline-secondary text-start">
+                <i class="bi bi-bag-check me-2 text-danger"></i> Customer Dashboard &amp; Orders
+              </a>
+              <a href="/restaurant.html" class="btn btn-outline-secondary text-start">
+                <i class="bi bi-shop me-2 text-danger"></i> Restaurant Operations
+              </a>
+              <a href="/rider.html" class="btn btn-outline-secondary text-start">
+                <i class="bi bi-bicycle me-2 text-danger"></i> Rider Mobile Console
+              </a>
+              <a href="/admin.html" class="btn btn-outline-secondary text-start">
+                <i class="bi bi-speedometer2 me-2 text-danger"></i> Admin Control Center
+              </a>
+              <a href="/support.html" class="btn btn-outline-secondary text-start">
+                <i class="bi bi-chat-dots me-2 text-danger"></i> Grounded AI Support
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section class="row g-3 mb-5">
+        <div class="col-md-4">
+          <div class="tl-card h-100">
+            <h6 class="fw-bold"><i class="bi bi-shield-lock text-danger me-2"></i>Zero Double Assignments</h6>
+            <p class="small tl-muted mb-0">
+              PostgreSQL partial unique indexes, <code>SELECT ... FOR UPDATE SKIP LOCKED</code>,
+              and <code>clock_timestamp()</code> wall-clock offer expiration.
+            </p>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="tl-card h-100">
+            <h6 class="fw-bold"><i class="bi bi-broadcast text-danger me-2"></i>Live SSE &amp; Redis GEO</h6>
+            <p class="small tl-muted mb-0">
+              Authenticated Fetch + ReadableStream SSE tracking with automatic reconnection and
+              60-second rider heartbeat TTL.
+            </p>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="tl-card h-100">
+            <h6 class="fw-bold"><i class="bi bi-cpu text-danger me-2"></i>Groq Grounded AI</h6>
+            <p class="small tl-muted mb-0">
+              Read-only backend tool calling with strict customer ownership checks and deterministic
+              fallback.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="tl-card">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <h5 class="fw-bold mb-0">Historical Local Benchmark Results (Isolated Docker Compose)</h5>
+          <span class="tl-badge tl-badge-muted">Not live cloud metrics</span>
+        </div>
+        <div class="row g-3 text-center">
+          <div class="col-6 col-md-3">
+            <div class="tl-kpi-label">Orders Delivered</div>
+            <div class="tl-kpi-value">300 / 300</div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="tl-kpi-label">Ready → Offer P95</div>
+            <div class="tl-kpi-value">616.95 ms</div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="tl-kpi-label">Unexpected Errors</div>
+            <div class="tl-kpi-value">0 / 23,765</div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="tl-kpi-label">Violations</div>
+            <div class="tl-kpi-value">0</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module">
+      import { apiFetch, initThemeToggle } from "/assets/js/api.js";
+      initThemeToggle();
+      const badge = document.getElementById("live-health-badge");
+      apiFetch("/health", { auth: false })
+        .then((h) => {
+          badge.textContent = `API ${h.status} | Worker ${h.worker_active ? "active" : "standby"}`;
+          badge.className = h.status === "ok" ? "tl-badge tl-badge-ok" : "tl-badge tl-badge-warn";
+        })
+        .catch(() => {
+          badge.textContent = "API unreachable";
+          badge.className = "tl-badge tl-badge-err";
+        });
+    </script>
+  </body>
+</html>

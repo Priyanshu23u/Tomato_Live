@@ -1,10 +1,13 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
 from app.api.routes.eval_contract import router as eval_router
+from app.api.routes.frontend_api import router as frontend_router
 from app.api.routes.health import router as health_router
 from app.config import get_settings
 from app.database import close_db
@@ -42,10 +45,15 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    # Expose /health at root, evaluator /api contract, and /api/v1
+    # Expose /health at root, evaluator /api contract, frontend helpers, and /api/v1
     application.include_router(health_router)
     application.include_router(eval_router)
+    application.include_router(frontend_router)
     application.include_router(api_router)
+
+    public_dir = Path(__file__).resolve().parent.parent / "public"
+    if public_dir.is_dir():
+        application.mount("/", StaticFiles(directory=str(public_dir), html=True), name="public")
     return application
 
 
