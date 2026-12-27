@@ -36,10 +36,10 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -56,11 +56,23 @@ jobs:
       - name: Run database migrations
         env:
           DATABASE_SYNC_URL: postgresql+psycopg2://tomato:tomato@localhost:5432/tomato_live
+          DB_SSL_REQUIRED: "false"
         run: alembic upgrade head
 
       - name: Run pytest
         env:
+          APP_ENV: test
+          EVAL_HOOK_ENABLED: "true"
+          DEMO_MODE_ENABLED: "true"
+          DB_SSL_REQUIRED: "false"
           DATABASE_URL: postgresql+asyncpg://tomato:tomato@localhost:5432/tomato_live
           DATABASE_SYNC_URL: postgresql+psycopg2://tomato:tomato@localhost:5432/tomato_live
           REDIS_URL: redis://localhost:6379/0
+          JWT_SECRET: ci-test-jwt-secret-key-at-least-32-chars
+          PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+          RATE_LIMIT_ENABLED: "true"
+          BATCHING_ENABLED: "true"
+          SURGE_ENABLED: "true"
+          GROQ_API_KEY: ""
+          LLM_API_KEY: ""
         run: pytest -v

@@ -6,6 +6,7 @@ from httpx import AsyncClient
 
 from api.index import app as vercel_app
 from app.config import get_settings
+from tests.conftest import provision_eval_actors
 
 
 def test_vercel_entrypoint_exports_app():
@@ -34,17 +35,15 @@ async def test_static_frontend_and_scoped_api_endpoints(client: AsyncClient):
     assert admin_reg.status_code == 403
 
     # Provision actors & test scoped endpoints
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 1,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 12.9716, "lng": 77.5946},
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 1,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 12.9716, "lng": 77.5946},
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     rider = actors["riders"][0]

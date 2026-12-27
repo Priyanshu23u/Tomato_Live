@@ -21,6 +21,7 @@ from app.services.dispatch_service import (
     offer_order_to_nearest_rider,
 )
 from app.services.outbox_service import publish_pending_outbox_events
+from tests.conftest import provision_eval_actors
 
 
 async def assert_exact_capacity_accounting(db, rider_id: uuid.UUID) -> None:
@@ -57,18 +58,16 @@ async def test_lock_wait_wall_clock_expiration_with_clock_timestamp(client: Asyn
     3. accept_dispatch_offer starts BEFORE expiration, blocks on lock, wakes AFTER expiration.
     4. clock_timestamp() rejects acceptance with ConflictError and commits cleanup.
     """
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 1,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 12.9716, "lng": 77.5946},
-                "rider_capacity": 2,
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 1,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 12.9716, "lng": 77.5946},
+            "rider_capacity": 2,
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     rider = actors["riders"][0]
@@ -155,18 +154,16 @@ async def test_lock_wait_wall_clock_expiration_with_clock_timestamp(client: Asyn
 @pytest.mark.asyncio
 async def test_surge_expands_search_radius_for_distant_rider(client: AsyncClient):
     """Verify SURGE_ENABLED=true actually matches a rider 10 km away when demand rises."""
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 1,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 19.0760, "lng": 72.8777},
-                "rider_capacity": 2,
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 1,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 19.0760, "lng": 72.8777},
+            "rider_capacity": 2,
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     rider = actors["riders"][0]
@@ -233,17 +230,15 @@ async def test_surge_expands_search_radius_for_distant_rider(client: AsyncClient
 @pytest.mark.asyncio
 async def test_outbox_survives_temporary_redis_outage(client: AsyncClient):
     """Verify unpublished OutboxEvent retries on Redis failure and succeeds once Redis returns."""
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 0,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 12.97, "lng": 77.59},
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 0,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 12.97, "lng": 77.59},
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     cust_h = {"Authorization": f"Bearer {cust['token']}"}

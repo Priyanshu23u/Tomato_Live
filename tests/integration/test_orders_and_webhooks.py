@@ -5,6 +5,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.security import compute_webhook_signature
+from tests.conftest import provision_eval_actors
 
 
 @pytest.mark.asyncio
@@ -79,17 +80,15 @@ async def test_order_idempotency_and_signed_webhook(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_cross_customer_idempotency_and_ownership_guards(client: AsyncClient):
     """Different customers may reuse the same Idempotency-Key; cross-actor access is 403."""
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 1,
-                "restaurants": 2,
-                "customers": 2,
-                "near": {"lat": 12.9716, "lng": 77.5946},
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 1,
+            "restaurants": 2,
+            "customers": 2,
+            "near": {"lat": 12.9716, "lng": 77.5946},
+        },
+    )
     c1, c2 = actors["customers"][0], actors["customers"][1]
     r1, r2 = actors["restaurants"][0], actors["restaurants"][1]
     rider = actors["riders"][0]

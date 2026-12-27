@@ -18,6 +18,7 @@ from app.services.dispatch_service import (
     offer_order_to_nearest_rider,
 )
 from app.services.outbox_service import publish_pending_outbox_events
+from tests.conftest import provision_eval_actors
 
 
 async def _assert_db_invariants(db) -> None:
@@ -47,17 +48,15 @@ async def _assert_db_invariants(db) -> None:
 
 @pytest.mark.asyncio
 async def test_50_concurrent_idempotent_orders_and_conflict(client: AsyncClient):
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 0,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 12.97, "lng": 77.59},
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 0,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 12.97, "lng": 77.59},
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     headers = {
@@ -86,18 +85,16 @@ async def test_50_concurrent_idempotent_orders_and_conflict(client: AsyncClient)
 
 @pytest.mark.asyncio
 async def test_100_orders_competing_for_one_rider_capacity_2(client: AsyncClient):
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 1,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 12.9716, "lng": 77.5946},
-                "rider_capacity": 2,
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 1,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 12.9716, "lng": 77.5946},
+            "rider_capacity": 2,
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     rider = actors["riders"][0]
@@ -175,18 +172,16 @@ async def test_100_orders_competing_for_one_rider_capacity_2(client: AsyncClient
 
 @pytest.mark.asyncio
 async def test_offer_expiration_acceptance_races_and_repeated_delivery(client: AsyncClient):
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 2,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 13.0827, "lng": 80.2707},
-                "rider_capacity": 2,
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 2,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 13.0827, "lng": 80.2707},
+            "rider_capacity": 2,
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     r1, r2 = actors["riders"][0], actors["riders"][1]
@@ -348,17 +343,15 @@ async def test_offer_expiration_acceptance_races_and_repeated_delivery(client: A
 
 @pytest.mark.asyncio
 async def test_outbox_recovery_and_concurrent_webhooks(client: AsyncClient):
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 0,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 12.97, "lng": 77.59},
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 0,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 12.97, "lng": 77.59},
+        },
+    )
     cust = actors["customers"][0]
     rest = actors["restaurants"][0]
     cust_h = {"Authorization": f"Bearer {cust['token']}"}

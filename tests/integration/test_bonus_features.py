@@ -8,6 +8,7 @@ from app.config import get_settings
 from app.core.rate_limit import check_rate_limit
 from app.redis_client import get_redis
 from app.services.batching_service import evaluate_batch_feasibility
+from tests.conftest import provision_eval_actors
 
 
 @pytest.mark.asyncio
@@ -72,17 +73,15 @@ def test_route_aware_batching_compatible_and_incompatible():
 
 @pytest.mark.asyncio
 async def test_surge_metrics_endpoint(client: AsyncClient):
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 1,
-                "restaurants": 1,
-                "customers": 1,
-                "near": {"lat": 12.97, "lng": 77.59},
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 1,
+            "restaurants": 1,
+            "customers": 1,
+            "near": {"lat": 12.97, "lng": 77.59},
+        },
+    )
     cust_h = {"Authorization": f"Bearer {actors['customers'][0]['token']}"}
     resp = await client.get("/api/dispatch/surge", headers=cust_h)
     assert resp.status_code == 200
@@ -93,17 +92,15 @@ async def test_surge_metrics_endpoint(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_support_ownership_prompt_injection_and_mocked_llm_tool_call(client: AsyncClient):
-    actors = (
-        await client.post(
-            "/api/eval/actors",
-            json={
-                "riders": 0,
-                "restaurants": 1,
-                "customers": 2,
-                "near": {"lat": 12.97, "lng": 77.59},
-            },
-        )
-    ).json()
+    actors = await provision_eval_actors(
+        client,
+        {
+            "riders": 0,
+            "restaurants": 1,
+            "customers": 2,
+            "near": {"lat": 12.97, "lng": 77.59},
+        },
+    )
     c1, c2 = actors["customers"][0], actors["customers"][1]
     rest = actors["restaurants"][0]
     c1_h = {"Authorization": f"Bearer {c1['token']}"}
