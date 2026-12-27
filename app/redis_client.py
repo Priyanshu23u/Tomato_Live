@@ -13,6 +13,9 @@ def get_redis() -> Redis:
             settings.REDIS_URL,
             decode_responses=True,
             max_connections=100,
+            socket_connect_timeout=5.0,
+            socket_timeout=5.0,
+            retry_on_timeout=True,
         )
     return _redis_client
 

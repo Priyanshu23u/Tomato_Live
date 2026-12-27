@@ -92,7 +92,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def normalize_database_urls(self) -> "Settings":
         """Normalize Neon/provider postgres:// or postgresql:// URLs for asyncpg and psycopg2."""
-        raw_url = self.DATABASE_URL
+        self.REDIS_URL = self.REDIS_URL.strip().strip('"').strip("'")
+        raw_url = self.DATABASE_URL.strip().strip('"').strip("'")
         if raw_url.startswith("postgres://"):
             raw_url = "postgresql+asyncpg://" + raw_url[len("postgres://") :]
         elif raw_url.startswith("postgresql://"):

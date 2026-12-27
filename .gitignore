@@ -45,3 +45,6 @@ htmlcov/
 # Artifacts / simulator outputs
 simulator_report*.json
 *.log
+.neon
+node_modules/
+.agents/

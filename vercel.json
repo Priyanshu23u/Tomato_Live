@@ -4,5 +4,20 @@
     "app/main.py": {
       "maxDuration": 60
     }
+  },
+  "daemons": {
+    "dispatch-worker": {
+      "root": ".",
+      "entrypoint": "Dockerfile.worker",
+      "instances": {
+        "sin1": 1
+      },
+      "resources": {
+        "requests": {
+          "memory": "512Mi"
+        }
+      },
+      "terminationGracePeriodSeconds": 15
+    }
   }
 }
