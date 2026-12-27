@@ -62,3 +62,21 @@ async def test_eval_actors(client: AsyncClient):
     )
     assert rd.status_code == 201
     assert rd.json()["role"] == "rider"
+
+
+@pytest.mark.asyncio
+async def test_login_allows_synthetic_local_domain(client: AsyncClient):
+    tag = uuid.uuid4().hex[:8]
+    email = f"demo_{tag}@eval.tomato.local"
+    created = await client.post(
+        "/api/v1/actors/customers",
+        json={"email": email, "password": "TomatoDemoPass1!"},
+    )
+    assert created.status_code == 201
+
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "TomatoDemoPass1!"},
+    )
+    assert login.status_code == 200
+    assert login.json()["access_token"]

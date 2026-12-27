@@ -14,7 +14,7 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=255)
     password: str
 
 
@@ -37,13 +37,13 @@ class UserResponse(BaseModel):
 
 
 class EvalCustomerCreate(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=255)
     full_name: str = "Eval Customer"
     password: str = "evalpass123"
 
 
 class EvalRestaurantCreate(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=255)
     full_name: str = "Eval Owner"
     password: str = "evalpass123"
     name: str = "Eval Restaurant"
@@ -53,7 +53,7 @@ class EvalRestaurantCreate(BaseModel):
 
 
 class EvalRiderCreate(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=255)
     full_name: str = "Eval Rider"
     password: str = "evalpass123"
     vehicle_type: str = "bike"
