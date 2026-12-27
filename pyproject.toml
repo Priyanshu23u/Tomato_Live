@@ -3,7 +3,37 @@ name = "tomato-live"
 version = "1.0.0"
 description = "Real-time food delivery dispatch, live tracking, and AI support backend"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
+    "sqlalchemy[asyncio]==2.0.36",
+    "asyncpg==0.30.0",
+    "psycopg2-binary==2.9.10",
+    "alembic==1.14.0",
+    "pydantic==2.10.4",
+    "pydantic-settings==2.7.0",
+    "email-validator==2.2.0",
+    "redis==5.2.1",
+    "PyJWT==2.10.1",
+    "passlib[bcrypt]==1.7.4",
+    "bcrypt==4.2.1",
+    "httpx==0.28.1",
+    "sse-starlette==2.2.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "pytest-asyncio==0.25.0",
+    "ruff==0.8.4",
+]
+
+[tool.vercel]
+entrypoint = "app.main:app"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
