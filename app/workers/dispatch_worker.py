@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.database import close_db, get_session_factory
 from app.logging_config import setup_logging
 from app.models.order import Order, OrderStatus
-from app.redis_client import close_redis, get_redis
+from app.redis_client import close_redis, get_redis, verify_redis_startup
 from app.services.dispatch_service import (
     expire_stale_offers,
     offer_order_to_nearest_rider,
@@ -174,6 +174,7 @@ async def run_worker() -> None:
         except NotImplementedError:
             pass
 
+    await verify_redis_startup(logger)
     await ensure_consumer_group()
     logger.info("Dispatch worker started", extra={"extra_data": {"consumer": consumer_name}})
 

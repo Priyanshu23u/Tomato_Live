@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,13 +13,14 @@ from app.api.routes.health import router as health_router
 from app.config import get_settings
 from app.database import close_db
 from app.logging_config import setup_logging
-from app.redis_client import close_redis
+from app.redis_client import close_redis, verify_redis_startup
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     setup_logging(settings.LOG_LEVEL)
+    await verify_redis_startup(logging.getLogger("tomato.api"))
     yield
     await close_redis()
     await close_db()
@@ -32,9 +34,6 @@ def create_app() -> FastAPI:
         description="Real-time food delivery dispatch, live tracking, and grounded AI support",
         lifespan=lifespan,
     )
-    allow_origins = [o.strip() for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()] or [
-        "*"
-    ]
     allow_origins = [o.strip() for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()] or [
         "*"
     ]

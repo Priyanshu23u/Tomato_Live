@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -39,7 +40,9 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int = 20
 
     # Redis (Upstash rediss:// / local redis://)
-    REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_URL: str = ""
+    UPSTASH_REDIS_URL: str = ""
+    REDIS_URL_SOURCE: str = "default_localhost"
     REDIS_GEO_KEY: str = "riders:geo"
     REDIS_STREAM_DISPATCH: str = "dispatch:orders"
     REDIS_DISPATCH_GROUP: str = "dispatch_workers"
@@ -91,9 +94,51 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def normalize_database_urls(self) -> "Settings":
-        """Normalize Neon/provider postgres:// or postgresql:// URLs for asyncpg and psycopg2."""
-        self.REDIS_URL = self.REDIS_URL.strip().strip('"').strip("'")
-        raw_url = self.DATABASE_URL.strip().strip('"').strip("'")
+        """Normalize PostgreSQL URLs, resolve Redis URL safely, and map Groq API key."""
+
+        def _clean(val: str) -> str:
+            return val.strip().strip('"').strip("'")
+
+        def _is_localhost(url: str) -> bool:
+            host = (urlparse(url).hostname or "").lower()
+            return host in ("", "localhost", "127.0.0.1", "::1")
+
+        hosted_prod = (
+            self.APP_ENV.lower() == "production"
+            or os.environ.get("VERCEL") == "1"
+            or bool(os.environ.get("VERCEL_ENV"))
+            or bool(os.environ.get("VERCEL_URL"))
+            or bool(os.environ.get("VERCEL_REGION"))
+        )
+
+        explicit_redis = _clean(self.REDIS_URL)
+        upstash_redis = _clean(self.UPSTASH_REDIS_URL)
+
+        if hosted_prod:
+            if explicit_redis and not _is_localhost(explicit_redis):
+                self.REDIS_URL = explicit_redis
+                self.REDIS_URL_SOURCE = "REDIS_URL"
+            elif upstash_redis and not _is_localhost(upstash_redis):
+                self.REDIS_URL = upstash_redis
+                self.REDIS_URL_SOURCE = "UPSTASH_REDIS_URL"
+            else:
+                raise ValueError(
+                    "Hosted production deployment requires a non-localhost "
+                    "REDIS_URL or UPSTASH_REDIS_URL."
+                )
+        else:
+            if explicit_redis:
+                self.REDIS_URL = explicit_redis
+                self.REDIS_URL_SOURCE = "REDIS_URL"
+            else:
+                self.REDIS_URL = "redis://localhost:6379/0"
+                self.REDIS_URL_SOURCE = "default_localhost"
+
+        redis_scheme = urlparse(self.REDIS_URL).scheme
+        if redis_scheme not in ("redis", "rediss"):
+            raise ValueError("Invalid Redis URL scheme; expected redis:// or rediss://.")
+
+        raw_url = _clean(self.DATABASE_URL)
         if raw_url.startswith("postgres://"):
             raw_url = "postgresql+asyncpg://" + raw_url[len("postgres://") :]
         elif raw_url.startswith("postgresql://"):
