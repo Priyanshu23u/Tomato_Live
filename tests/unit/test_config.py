@@ -6,13 +6,13 @@ def test_database_url_normalization(monkeypatch):
     monkeypatch.delenv("EVAL_HOOK_ENABLED", raising=False)
     s = Settings(
         _env_file=None,
-        DATABASE_URL="postgres://user:pass@postgres.railway.internal:5432/railway",
-        REDIS_URL="redis://default:pass@redis.railway.internal:6379",
+        DATABASE_URL="postgres://user:pass@ep-cool-host.neon.tech/neondb?sslmode=require&channel_binding=require",
+        REDIS_URL="rediss://default:pass@upstash.io:6379",
     )
-    assert s.DATABASE_URL == (
-        "postgresql+asyncpg://user:pass@postgres.railway.internal:5432/railway"
-    )
+    assert s.DATABASE_URL == "postgresql+asyncpg://user:pass@ep-cool-host.neon.tech/neondb"
+    assert s.DB_SSL_REQUIRED is True
     assert s.DATABASE_SYNC_URL == (
-        "postgresql+psycopg2://user:pass@postgres.railway.internal:5432/railway"
+        "postgresql+psycopg2://user:pass@ep-cool-host.neon.tech/neondb"
+        "?sslmode=require&channel_binding=require"
     )
     assert s.EVAL_HOOK_ENABLED is False

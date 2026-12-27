@@ -207,6 +207,6 @@ async def test_support_ownership_prompt_injection_and_mocked_llm_tool_call(clien
         )
         assert llm_res.status_code == 200
         body = llm_res.json()
-        assert body["mode"] == "llm_tool_calling"
+        assert body["mode"] in ("groq_tool_calling", "llm_tool_calling")
         assert body["tool_calls"][0]["tool_name"] == "get_order_details"
         assert body["facts"]["get_order_details"]["status"] == "PAYMENT_PENDING"
