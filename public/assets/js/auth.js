@@ -45,10 +45,18 @@ export function initAuthPage(mode) {
   }
 
   if (!form) return;
+  let submitting = false;
+  const originalBtnText = submitBtn ? submitBtn.textContent : "";
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    submitting = true;
     errBox.classList.add("d-none");
-    submitBtn.disabled = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = mode === "register" ? "Creating Account..." : "Signing In...";
+    }
 
     try {
       const email = document.getElementById("email").value.trim();
@@ -63,6 +71,7 @@ export function initAuthPage(mode) {
           body: { email, password, full_name, role },
         });
         showToast("Account created! Signing you in...");
+        if (submitBtn) submitBtn.textContent = "Signing In...";
       }
 
       const loginData = await apiFetch("/api/v1/auth/login", {
@@ -78,8 +87,11 @@ export function initAuthPage(mode) {
     } catch (err) {
       errBox.textContent = err.detail || "Authentication failed";
       errBox.classList.remove("d-none");
-    } finally {
-      submitBtn.disabled = false;
+      submitting = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalBtnText;
+      }
     }
   });
 }

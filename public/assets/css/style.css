@@ -67,10 +67,21 @@ body {
 }
 
 .btn-tomato:hover,
-.btn-tomato:focus {
+.btn-tomato:focus,
+.btn-tomato:active,
+.btn-tomato.active {
   background-color: var(--tl-primary-dark);
   border-color: var(--tl-primary-dark);
   color: #ffffff;
+}
+
+.btn-tomato:disabled,
+.btn-tomato.disabled {
+  background-color: var(--tl-primary);
+  border-color: var(--tl-primary);
+  color: #ffffff;
+  opacity: 0.72;
+  cursor: wait;
 }
 
 .btn-outline-tomato {
