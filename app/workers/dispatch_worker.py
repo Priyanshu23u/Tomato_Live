@@ -205,6 +205,11 @@ async def run_worker() -> None:
                 )
             except Exception as exc:
                 logger.warning("Redis xreadgroup error, retrying: %s", exc)
+                if "NOGROUP" in str(exc):
+                    try:
+                        await ensure_consumer_group()
+                    except Exception:
+                        pass
                 await asyncio.sleep(1.0)
                 continue
             if not entries:

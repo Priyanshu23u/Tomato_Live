@@ -32,6 +32,7 @@ async def test_evaluator_contract_end_to_end(client: AsyncClient):
     rest = actors["restaurants"][0]
     rider = actors["riders"][0]
     cust_h = {"Authorization": f"Bearer {cust['token']}"}
+    rest_h = {"Authorization": f"Bearer {rest['token']}"}
     rider_h = {"Authorization": f"Bearer {rider['token']}"}
 
     # 2. POST /api/orders requires Idempotency-Key
@@ -68,7 +69,7 @@ async def test_evaluator_contract_end_to_end(client: AsyncClient):
     # 4. Unpaid order cannot transition to ACCEPTED
     bad_status = await client.post(
         f"/api/orders/{order_id}/status",
-        headers=rider_h,
+        headers=rest_h,
         json={"status": "ACCEPTED"},
     )
     assert bad_status.status_code == 409

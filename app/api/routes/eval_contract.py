@@ -124,27 +124,27 @@ async def eval_track_order_sse(
     redis: Redis = Depends(get_redis),
 ) -> EventSourceResponse:
     await get_order_for_user(db, order_id, current_user)
-    initial = await get_order_tracking(db, order_id, redis=redis)
     settings = get_settings()
     channel = f"{settings.REDIS_SSE_CHANNEL_PREFIX}{order_id}"
+    pubsub = redis.pubsub()
+    await pubsub.subscribe(channel)
+    initial = await get_order_tracking(db, order_id, redis=redis)
 
     async def event_generator():
-        if initial.status in (OrderStatus.DELIVERED, OrderStatus.CANCELLED):
+        try:
+            if initial.status in (OrderStatus.DELIVERED, OrderStatus.CANCELLED):
+                yield {
+                    "event": "snapshot",
+                    "data": json.dumps(initial.model_dump(mode="json")),
+                }
+                return
+
             yield {
                 "event": "snapshot",
                 "data": json.dumps(initial.model_dump(mode="json")),
             }
-            return
-
-        pubsub = redis.pubsub()
-        await pubsub.subscribe(channel)
-        yield {
-            "event": "snapshot",
-            "data": json.dumps(initial.model_dump(mode="json")),
-        }
-        started_at = asyncio.get_running_loop().time()
-        max_dur = max(10, settings.SSE_MAX_DURATION_SECONDS)
-        try:
+            started_at = asyncio.get_running_loop().time()
+            max_dur = max(10, settings.SSE_MAX_DURATION_SECONDS)
             while True:
                 if await request.is_disconnected():
                     break

@@ -46,6 +46,7 @@ async def run_smoke(base_url: str, webhook_secret: str) -> None:
 
         c1_h = {"Authorization": f"Bearer {c1['token']}"}
         c2_h = {"Authorization": f"Bearer {c2['token']}"}
+        rest_h = {"Authorization": f"Bearer {rest['token']}"}
         r_h = {"Authorization": f"Bearer {rider['token']}"}
 
         # 3. Rider online
@@ -78,9 +79,9 @@ async def run_smoke(base_url: str, webhook_secret: str) -> None:
         unauth_ord = await client.get(f"/api/orders/{oid}", headers=c2_h)
         assert unauth_ord.status_code == 403
 
-        # Unpaid acceptance rejected
+        # Unpaid acceptance rejected (restaurant actor)
         unpaid_acc = await client.post(
-            f"/api/orders/{oid}/status", headers=r_h, json={"status": "ACCEPTED"}
+            f"/api/orders/{oid}/status", headers=rest_h, json={"status": "ACCEPTED"}
         )
         assert unpaid_acc.status_code == 409
 

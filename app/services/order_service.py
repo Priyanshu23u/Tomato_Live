@@ -46,9 +46,10 @@ async def create_order(
     method = "POST"
 
     if idempotency_key:
+        scoped_idem_key = f"{customer.id}:{idempotency_key}"
         existing = await db.execute(
             select(IdempotencyRecord).where(
-                IdempotencyRecord.idempotency_key == idempotency_key,
+                IdempotencyRecord.idempotency_key == scoped_idem_key,
                 IdempotencyRecord.method == method,
                 IdempotencyRecord.path == route_path,
             )
@@ -58,6 +59,8 @@ async def create_order(
             if rec.request_hash != req_hash:
                 raise ConflictError("Idempotency-Key reused with different payload")
             return OrderResponse.model_validate(rec.response_body)
+    else:
+        scoped_idem_key = None
 
     rest_res = await db.execute(select(Restaurant).where(Restaurant.id == payload.restaurant_id))
     restaurant = rest_res.scalar_one_or_none()
@@ -109,9 +112,9 @@ async def create_order(
 
     response_obj = OrderResponse.model_validate(order)
 
-    if idempotency_key:
+    if scoped_idem_key:
         record = IdempotencyRecord(
-            idempotency_key=idempotency_key,
+            idempotency_key=scoped_idem_key,
             method=method,
             path=route_path,
             request_hash=req_hash,
@@ -125,7 +128,7 @@ async def create_order(
             await db.rollback()
             dup = await db.execute(
                 select(IdempotencyRecord).where(
-                    IdempotencyRecord.idempotency_key == idempotency_key,
+                    IdempotencyRecord.idempotency_key == scoped_idem_key,
                     IdempotencyRecord.method == method,
                     IdempotencyRecord.path == route_path,
                 )
@@ -163,6 +166,20 @@ async def get_order_for_user(db: AsyncSession, order_id: uuid.UUID, user: User) 
         raise NotFoundError("Order not found")
     if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
         raise ForbiddenError("Cannot access another customer's order")
+    if user.role == UserRole.RESTAURANT:
+        rest_res = await db.execute(
+            select(Restaurant.id).where(
+                Restaurant.id == order.restaurant_id,
+                Restaurant.owner_id == user.id,
+            )
+        )
+        if rest_res.scalar_one_or_none() is None:
+            raise ForbiddenError("Cannot access another restaurant's order")
+    if user.role == UserRole.RIDER:
+        rider_res = await db.execute(select(Rider.id).where(Rider.user_id == user.id))
+        rider_id = rider_res.scalar_one_or_none()
+        if rider_id is None or order.assigned_rider_id != rider_id:
+            raise ForbiddenError("Cannot access an unassigned order")
     return order
 
 
@@ -233,11 +250,40 @@ async def transition_order_status(
     if order is None:
         raise NotFoundError("Order not found")
 
+    if actor is not None and actor.role == UserRole.CUSTOMER:
+        if order.customer_id != actor.id:
+            raise ForbiddenError("Not your order")
+        if target_status != OrderStatus.CANCELLED:
+            raise ForbiddenError("Customers can only cancel orders")
+
+    if actor is not None and actor.role == UserRole.RESTAURANT:
+        rest_res = await db.execute(
+            select(Restaurant.id).where(
+                Restaurant.id == order.restaurant_id,
+                Restaurant.owner_id == actor.id,
+            )
+        )
+        if rest_res.scalar_one_or_none() is None:
+            raise ForbiddenError("Cannot manage another restaurant's order")
+        if target_status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERED):
+            raise ForbiddenError("Restaurants cannot mark orders picked up or delivered")
+
+    if actor is not None and actor.role == UserRole.RIDER:
+        rider_res = await db.execute(select(Rider).where(Rider.user_id == actor.id))
+        rider = rider_res.scalar_one_or_none()
+        if rider is None or order.assigned_rider_id != rider.id:
+            raise ForbiddenError("Order is not assigned to this rider")
+        if target_status not in (OrderStatus.PICKED_UP, OrderStatus.DELIVERED):
+            raise ForbiddenError("Riders can only transition orders to PICKED_UP or DELIVERED")
+
     if target_status == order.status:
         return order
 
-    if target_status == OrderStatus.ACCEPTED and order.payment_status != "SUCCEEDED":
-        raise InvalidTransitionError("Unpaid order cannot transition to ACCEPTED")
+    if (
+        target_status in (OrderStatus.CONFIRMED, OrderStatus.ACCEPTED, OrderStatus.READY)
+        and order.payment_status != "SUCCEEDED"
+    ):
+        raise InvalidTransitionError(f"Unpaid order cannot transition to {target_status.value}")
     if target_status == OrderStatus.PICKED_UP and order.assigned_rider_id is None:
         raise InvalidTransitionError("Cannot pick up an unassigned order")
 
@@ -246,19 +292,6 @@ async def transition_order_status(
         raise InvalidTransitionError(
             f"Cannot transition order from {order.status.value} to {target_status.value}"
         )
-
-    if actor is not None and actor.role == UserRole.CUSTOMER:
-        if order.customer_id != actor.id:
-            raise ForbiddenError("Not your order")
-        if target_status != OrderStatus.CANCELLED:
-            raise ForbiddenError("Customers can only cancel orders")
-
-    if actor is not None and actor.role == UserRole.RIDER:
-        if target_status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERED):
-            rider_res = await db.execute(select(Rider).where(Rider.user_id == actor.id))
-            rider = rider_res.scalar_one_or_none()
-            if rider is None or order.assigned_rider_id != rider.id:
-                raise ForbiddenError("Order is not assigned to this rider")
 
     now = datetime.now(UTC)
     order.status = target_status

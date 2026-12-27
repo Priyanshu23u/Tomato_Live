@@ -73,3 +73,86 @@ async def test_order_idempotency_and_signed_webhook(client: AsyncClient):
     )
     assert good_wh.status_code == 200
     assert good_wh.json()["order_status"] == "READY"
+
+
+@pytest.mark.asyncio
+async def test_cross_customer_idempotency_and_ownership_guards(client: AsyncClient):
+    """Different customers may reuse the same Idempotency-Key; cross-actor access is 403."""
+    actors = (
+        await client.post(
+            "/api/eval/actors",
+            json={
+                "riders": 1,
+                "restaurants": 2,
+                "customers": 2,
+                "near": {"lat": 12.9716, "lng": 77.5946},
+            },
+        )
+    ).json()
+    c1, c2 = actors["customers"][0], actors["customers"][1]
+    r1, r2 = actors["restaurants"][0], actors["restaurants"][1]
+    rider = actors["riders"][0]
+
+    shared_key = f"shared-{uuid.uuid4().hex[:8]}"
+    o1 = await client.post(
+        "/api/orders",
+        headers={"Authorization": f"Bearer {c1['token']}", "Idempotency-Key": shared_key},
+        json={
+            "restaurant_id": r1["id"],
+            "delivery_lat": 12.98,
+            "delivery_lng": 77.60,
+            "items": [{"name": "Pasta", "quantity": 1, "price_cents": 200}],
+        },
+    )
+    o2 = await client.post(
+        "/api/orders",
+        headers={"Authorization": f"Bearer {c2['token']}", "Idempotency-Key": shared_key},
+        json={
+            "restaurant_id": r1["id"],
+            "delivery_lat": 12.98,
+            "delivery_lng": 77.60,
+            "items": [{"name": "Pasta", "quantity": 1, "price_cents": 200}],
+        },
+    )
+    assert o1.status_code == 201 and o2.status_code == 201
+    assert o1.json()["id"] != o2.json()["id"]
+
+    oid = o1.json()["id"]
+    # Unpaid order cannot transition to ACCEPTED or READY; restaurant cannot mark PICKED_UP
+    for bad_status in ("ACCEPTED", "READY"):
+        bad = await client.post(
+            f"/api/orders/{oid}/status",
+            headers={"Authorization": f"Bearer {r1['token']}"},
+            json={"status": bad_status},
+        )
+        assert bad.status_code == 409
+    for forbidden_status in ("PICKED_UP", "DELIVERED"):
+        bad = await client.post(
+            f"/api/orders/{oid}/status",
+            headers={"Authorization": f"Bearer {r1['token']}"},
+            json={"status": forbidden_status},
+        )
+        assert bad.status_code == 403
+
+    # Restaurant 2 cannot read or manage Restaurant 1's order
+    assert (
+        await client.get(
+            f"/api/orders/{oid}",
+            headers={"Authorization": f"Bearer {r2['token']}"},
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            f"/api/orders/{oid}/status",
+            headers={"Authorization": f"Bearer {r2['token']}"},
+            json={"status": "CANCELLED"},
+        )
+    ).status_code == 403
+
+    # Unassigned rider cannot read or transition order
+    assert (
+        await client.get(
+            f"/api/orders/{oid}",
+            headers={"Authorization": f"Bearer {rider['token']}"},
+        )
+    ).status_code == 403
