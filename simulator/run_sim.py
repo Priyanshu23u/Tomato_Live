@@ -415,7 +415,7 @@ async def run_simulation(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Tomato Live Phase 2 Simulator")
+    parser = argparse.ArgumentParser(description="Tomato Live Load & Dispatch Simulator")
     parser.add_argument("--base-url", default="http://localhost:8000")
     parser.add_argument(
         "--scenario",

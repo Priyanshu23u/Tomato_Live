@@ -1,6 +1,6 @@
 # Tomato Live
 
-Real-time food delivery dispatch, live SSE tracking, grounded Groq AI support, and responsive Vanilla JavaScript operations platform built with **FastAPI**, **PostgreSQL**, **Redis**, **SQLAlchemy 2.0**, and **Alembic**.
+Tomato Live is a FastAPI application for asynchronous food-order dispatch, live SSE rider tracking, and grounded customer support using **PostgreSQL**, **Redis**, **SQLAlchemy 2.0**, **Alembic**, and **Groq AI**.
 
 ---
 

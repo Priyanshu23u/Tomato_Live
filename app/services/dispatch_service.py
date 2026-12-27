@@ -109,7 +109,7 @@ async def offer_order_to_nearest_rider(
         if not rider.is_online or rider.active_orders_count >= rider.capacity:
             continue
 
-        # Bonus 2: Route-aware batching check when rider already has an active order
+        # Evaluate route-aware batching when rider already has an active order
         new_route = list(rider.route_sequence or [])
         if rider.active_orders_count > 0:
             if not settings.BATCHING_ENABLED:

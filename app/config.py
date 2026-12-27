@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     WORKER_HEARTBEAT_INTERVAL_SECONDS: float = 3.0
     WORKER_HEARTBEAT_TTL_SECONDS: int = 15
 
-    # Rate Limiting (Bonus 1)
+    # Rate Limiting
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_FAIL_OPEN: bool = True
     RATE_LIMIT_ORDERS_PER_MIN: int = 300
@@ -69,12 +69,12 @@ class Settings(BaseSettings):
     RATE_LIMIT_SUPPORT_PER_MIN: int = 60
     RATE_LIMIT_EVAL_PER_MIN: int = 60
 
-    # Route-Aware Batching (Bonus 2)
+    # Route-Aware Batching
     BATCHING_ENABLED: bool = False
     BATCHING_MAX_DETOUR_KM: float = 3.0
     BATCHING_MAX_DELAY_MINUTES: float = 10.0
 
-    # Surge-Aware Dispatch (Bonus 3)
+    # Surge-Aware Dispatch
     SURGE_ENABLED: bool = False
     SURGE_MAX_RADIUS_KM: float = 15.0
     SURGE_DEMAND_THRESHOLD: float = 1.5
