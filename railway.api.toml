@@ -1,9 +1,12 @@
+# Legacy Railway Config-as-Code (deprecated; cutoff Jan 1, 2027).
+# Prefer configuring these exact commands in the Railway Dashboard or Railway IaC.
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
-startCommand = "sh -c 'alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 2'"
+preDeployCommand = ["alembic", "upgrade", "head"]
+startCommand = "sh -c 'uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 2'"
 healthcheckPath = "/health"
 healthcheckTimeout = 30
 restartPolicyType = "ON_FAILURE"

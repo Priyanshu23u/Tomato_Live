@@ -429,7 +429,8 @@ async def accept_dispatch_offer(
 
     offer.status = OfferStatus.ACCEPTED
     offer.responded_at = db_now
-    order.status = OrderStatus.ACCEPTED
+    if order.status == OrderStatus.DISPATCHING:
+        order.status = OrderStatus.READY
     order.assigned_rider_id = locked_rider.id
     order.assigned_at = db_now
     db.add(

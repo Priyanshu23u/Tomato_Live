@@ -36,6 +36,7 @@ VALID_ORDER_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
         OrderStatus.ACCEPTED,
         OrderStatus.ASSIGNED,
         OrderStatus.DISPATCHING,
+        OrderStatus.PICKED_UP,
         OrderStatus.CANCELLED,
         OrderStatus.FAILED,
     },

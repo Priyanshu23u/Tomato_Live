@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,7 +19,7 @@ class Settings(BaseSettings):
     API_HOST: str = "0.0.0.0"
     API_PORT: int = 8000
     CORS_ALLOW_ORIGINS: str = "*"
-    EVAL_HOOK_ENABLED: bool = True
+    EVAL_HOOK_ENABLED: bool = False
 
     # Security & Auth
     JWT_SECRET_KEY: str = "change-me-in-production-use-at-least-32-chars-secret"
@@ -72,6 +73,27 @@ class Settings(BaseSettings):
     LLM_API_URL: str = ""
     LLM_API_KEY: str = ""
     LLM_MODEL: str = "gpt-4o-mini"
+    LLM_TIMEOUT_SECONDS: float = 10.0
+
+    @model_validator(mode="after")
+    def normalize_database_urls(self) -> "Settings":
+        """Normalize provider postgres:// or postgresql:// URLs to asyncpg + psycopg2."""
+        url = self.DATABASE_URL
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+        self.DATABASE_URL = url
+
+        sync_url = self.DATABASE_SYNC_URL
+        if "DATABASE_SYNC_URL" not in self.model_fields_set and "localhost:5432" not in url:
+            sync_url = url.replace("postgresql+asyncpg://", "postgresql+psycopg2://", 1)
+        elif sync_url.startswith("postgres://"):
+            sync_url = "postgresql+psycopg2://" + sync_url[len("postgres://") :]
+        elif sync_url.startswith("postgresql://"):
+            sync_url = "postgresql+psycopg2://" + sync_url[len("postgresql://") :]
+        self.DATABASE_SYNC_URL = sync_url
+        return self
 
 
 @lru_cache

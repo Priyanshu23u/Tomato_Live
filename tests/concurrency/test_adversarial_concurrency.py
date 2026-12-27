@@ -182,7 +182,7 @@ async def test_offer_expiration_acceptance_races_and_repeated_delivery(client: A
                 "riders": 2,
                 "restaurants": 1,
                 "customers": 1,
-                "near": {"lat": 12.9716, "lng": 77.5946},
+                "near": {"lat": 13.0827, "lng": 80.2707},
                 "rider_capacity": 2,
             },
         )
@@ -197,12 +197,12 @@ async def test_offer_expiration_acceptance_races_and_repeated_delivery(client: A
     await client.post(
         f"/api/riders/{r1['id']}/location",
         headers=r1_h,
-        json={"lat": 12.9716, "lng": 77.5946, "is_online": True},
+        json={"lat": 13.0827, "lng": 80.2707, "is_online": True},
     )
     await client.post(
         f"/api/riders/{r2['id']}/location",
         headers=r2_h,
-        json={"lat": 12.9720, "lng": 77.5950, "is_online": True},
+        json={"lat": 13.0830, "lng": 80.2710, "is_online": True},
     )
 
     ord_resp = await client.post(
@@ -210,8 +210,8 @@ async def test_offer_expiration_acceptance_races_and_repeated_delivery(client: A
         headers={**cust_h, "Idempotency-Key": f"race-{uuid.uuid4().hex}"},
         json={
             "restaurant_id": rest["id"],
-            "delivery_lat": 12.98,
-            "delivery_lng": 77.60,
+            "delivery_lat": 13.09,
+            "delivery_lng": 80.28,
             "items": [{"name": "Thali", "quantity": 1, "price_cents": 300}],
             "auto_confirm": True,
         },

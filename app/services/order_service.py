@@ -238,6 +238,8 @@ async def transition_order_status(
 
     if target_status == OrderStatus.ACCEPTED and order.payment_status != "SUCCEEDED":
         raise InvalidTransitionError("Unpaid order cannot transition to ACCEPTED")
+    if target_status == OrderStatus.PICKED_UP and order.assigned_rider_id is None:
+        raise InvalidTransitionError("Cannot pick up an unassigned order")
 
     allowed = VALID_ORDER_TRANSITIONS.get(order.status, set())
     if target_status not in allowed:

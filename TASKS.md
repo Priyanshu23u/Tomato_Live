@@ -15,3 +15,12 @@
 - [x] Run isolated benchmarks A, B, C (`SIGKILL` worker crash), and D in dedicated `tomato_bench` Compose project
 - [x] Audit repository & Git history for secrets; add `railway.api.toml` and `railway.worker.toml`
 - [x] Update all documentation with corrected M1–M7 / G1–G2 mapping, `FINAL_VERIFICATION.md`, and `docs/WALKTHROUGH.md`
+
+## Phase 4: Cloud Deployment Preparation & Final Submission
+- [x] Verify GitHub `main` synchronization (`origin/main` at `58ebe48`) and secret audit
+- [x] Verify public order lifecycle (`offer.status = ACCEPTED` without regressing `READY` order)
+- [x] Add `postgres://`/`postgresql://` URL normalization and `EVAL_HOOK_ENABLED=false` safe default in `app/config.py`
+- [x] Update `Dockerfile` to respect `${PORT:-8000}` and document Railway Dashboard / `preDeployCommand` migration strategy (Jan 1, 2027 TOML cutoff)
+- [x] Add authoritative fact guard to `support_service.py` and lifecycle regression assertions to `scripts/smoke_e2e.py`
+- [x] Create `DEPLOYMENT_STATUS.md` and `SUBMISSION.md`
+- [ ] User action: Configure Railway project/secrets and `LLM_API_KEY` for live cloud & AI provider verification

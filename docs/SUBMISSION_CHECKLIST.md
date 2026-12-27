@@ -10,5 +10,6 @@
 - [x] **G1**: Deterministic concurrency, lock-wait expiration, and crash recovery tests (`28/28` passing).
 - [x] **G2**: Isolated 120s simulator (`100` riders, `300` orders, capacity `2`, `0` violations).
 - [x] **Bonus 1–3**: Redis rate limiting, route-aware batching, surge-aware assignment.
-- [x] **Smoke Tests & Lint**: `smoke_e2e.py` passed, `smoke_ai_provider.py` passed (`deterministic_fallback`), `ruff check` & `ruff format --check` passed.
-- [x] **Deployment Ready**: `railway.api.toml`, `railway.worker.toml`, `Dockerfile`, `docker-compose.yml`, and `docs/DEPLOYMENT.md` prepared.
+- [x] **Smoke Tests & Lint**: `smoke_e2e.py` passed (including `READY` non-regression check), `smoke_ai_provider.py` passed (`deterministic_fallback`), `ruff check` & `ruff format --check` passed.
+- [x] **Deployment Ready**: `Dockerfile` (`${PORT:-8000}`), URL auto-normalization, `DEPLOYMENT_STATUS.md`, `SUBMISSION.md`, and `docs/DEPLOYMENT.md` prepared.
+- [ ] **External Cloud & Live LLM**: Pending user Railway login/project creation and `LLM_API_KEY` secret entry.

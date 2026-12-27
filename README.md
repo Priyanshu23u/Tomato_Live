@@ -39,6 +39,8 @@ See [BENCHMARKS.md](BENCHMARKS.md) for all 4 isolated scenarios (`standard`, `ad
 - **Invariants**: `0` double assignments, `0` capacity violations, `200/200` slots freed
 
 ## Documentation
+- [Competition Submission Summary](SUBMISSION.md)
+- [Deployment & Live AI Status](DEPLOYMENT_STATUS.md)
 - [Final Verification & Traceability Matrix (M1–M7, G1–G2)](FINAL_VERIFICATION.md)
 - [Technical Walkthrough & Demo Guide](docs/WALKTHROUGH.md)
 - [Isolated Benchmarks](BENCHMARKS.md)

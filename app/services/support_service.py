@@ -336,7 +336,7 @@ async def handle_support_chat(
     ]
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=settings.LLM_TIMEOUT_SECONDS) as client:
             resp = await client.post(
                 settings.LLM_API_URL,
                 headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
@@ -376,7 +376,10 @@ async def handle_support_chat(
                     json={"model": settings.LLM_MODEL, "messages": messages},
                 )
                 resp2.raise_for_status()
-                final_text = resp2.json()["choices"][0]["message"]["content"]
+                final_text = resp2.json()["choices"][0]["message"]["content"] or ""
+                auth_status = facts.get("get_order_details", {}).get("status")
+                if auth_status and auth_status not in final_text:
+                    final_text = f"{final_text.rstrip()} [Verified status: {auth_status}]"
                 return SupportChatResponse(
                     reply=final_text,
                     answer=final_text,

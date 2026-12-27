@@ -1,37 +1,31 @@
 # Tomato Live — Deployment Guide (Docker Compose & Railway)
 
-## 1. Railway Deployment (Same GitHub Repo, Two Services)
-Deploy **API** and **Worker** from the same repository (`https://github.com/Priyanshu23u/Tomato_Live`) using the provided configs:
+> **Note on Railway Config-as-Code**: Legacy `railway.toml` / `railway.json` Config-as-Code has a hard cutoff on **January 1, 2027**. Configure the 4 services directly in the **Railway Dashboard** (or Railway IaC) using the settings below.
 
-1. **Managed Databases**: Add **PostgreSQL 16** and **Redis 7** plugins in Railway.
-2. **API Service** ([railway.api.toml](railway.api.toml)):
-   - Start command: `sh -c 'alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 2'`
-   - Health check path: `/health`
-   - Migrations run safely in the API service before Uvicorn binds; the worker does **not** run migrations.
-3. **Worker Service** ([railway.worker.toml](railway.worker.toml)):
-   - Start command: `python -m app.workers.dispatch_worker`
-   - Restart policy: `ALWAYS`
+## 1. Railway 4-Service Architecture (Same GitHub Repo)
+Repository: `https://github.com/Priyanshu23u/Tomato_Live`
 
-## 2. Required Environment Variables
-| Variable | Purpose | Evaluation Default / Notes |
-|---|---|---|
-| `DATABASE_URL` | Async SQLAlchemy URL (`postgresql+asyncpg://...`) | Required |
-| `DATABASE_SYNC_URL` | Sync Alembic URL (`postgresql+psycopg2://...`) | Required |
-| `REDIS_URL` | Redis connection URL (`redis://...`) | Required |
-| `JWT_SECRET_KEY` | HS256 JWT signing secret (32+ chars) | Generate securely; never commit |
-| `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 webhook secret | `whsec_aiopen_r2_test` for eval; rotate for prod |
-| `EVAL_HOOK_ENABLED` | Enables `POST /api/eval/actors` | `true` for eval; `false` in prod |
-| `DISPATCH_OFFER_TTL_SECONDS` | Offer expiration window | `30` |
-| `RIDER_HEARTBEAT_TTL_SECONDS` | Rider offline threshold | `60` |
-| `CORS_ALLOW_ORIGINS` | Comma-separated allowed origins | `*` (restrict in prod) |
-| `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` | Optional OpenAI-compatible AI support | Deterministic fallback if unset |
-| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_FAIL_OPEN` | Redis sliding-window rate limiter | `true`, `true` |
-| `BATCHING_ENABLED`, `SURGE_ENABLED` | Optional dispatch bonus features | `false`, `false` |
+1. **PostgreSQL 16** (Railway managed plugin, private network only, persistent volume)
+2. **Redis 7** (Railway managed plugin, private network only, persistent volume + AOF enabled)
+3. **API Service** (`Dockerfile` builder):
+   - **Pre-Deploy Command**: `alembic upgrade head` (runs once before API serves traffic; never run migrations in the worker)
+   - **Start Command**: `sh -c 'uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 2'`
+   - **Healthcheck Path**: `/health`
+   - **Public HTTPS Domain**: Enabled (Swagger at `/docs`, SSE at `/api/orders/{id}/track`)
+4. **Worker Service** (`Dockerfile` builder):
+   - **Start Command**: `python -m app.workers.dispatch_worker`
+   - **Restart Policy**: `ALWAYS`
+   - **Public Domain / HTTP Healthcheck**: None (uses Redis `worker:heartbeat` key)
 
-## 3. Reverse Proxy & SSE Compatibility
+## 2. Database URL Normalization & Connection Pooling
+- `app/config.py` automatically normalizes `postgres://` and `postgresql://` (injected via `${{Postgres.DATABASE_URL}}`) to `postgresql+asyncpg://` and derives `DATABASE_SYNC_URL` (`postgresql+psycopg2://`) for Alembic.
+- Recommended cloud pool settings: `DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=10`.
+
+## 3. Environment Variables
+See [DEPLOYMENT_STATUS.md](../DEPLOYMENT_STATUS.md) for the exact per-service environment variable matrix.
+- For **evaluation deployments**: set `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`, `EVAL_HOOK_ENABLED=true`, `DISPATCH_OFFER_TTL_SECONDS=30`, `RIDER_HEARTBEAT_TTL_SECONDS=60`.
+- For **non-evaluation production**: `EVAL_HOOK_ENABLED` defaults to `false` in `app/config.py`, and `PAYMENT_WEBHOOK_SECRET` & `JWT_SECRET_KEY` must be uniquely generated.
+
+## 4. SSE & Reverse Proxy Compatibility
 - `GET /api/orders/{id}/track` sets `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
-- Ensure reverse proxies (Nginx/Cloudflare/Railway) allow long-lived HTTP responses (>60s) without response buffering.
-
-## 4. Public Repository Security
-- `.env` is gitignored; `.env.example` contains safe placeholders (`whsec_aiopen_r2_test` is the public evaluation test secret).
-- No live LLM keys, cloud credentials, or production secrets are committed in Git history.
+- Ensure proxy read timeouts exceed 60s and response buffering is disabled.

@@ -132,6 +132,13 @@ async def run_smoke(base_url: str, webhook_secret: str) -> None:
 
         acc = await client.post(f"/api/riders/{rider['id']}/offers/{offer_id}/accept", headers=r_h)
         assert acc.status_code == 200, f"accept failed: {acc.text}"
+        assert acc.json()["status"] == "ACCEPTED"
+
+        ord_after_acc = await client.get(f"/api/orders/{oid}", headers=c1_h)
+        assert ord_after_acc.status_code == 200
+        assert (
+            ord_after_acc.json()["status"] == "READY"
+        ), f"Offer accept must not regress READY order: {ord_after_acc.json()}"
 
         # 7. SSE live tracking receives real GPS ping
         sse_events: list[str] = []
