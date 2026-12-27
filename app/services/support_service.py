@@ -335,23 +335,42 @@ async def handle_support_chat(
         },
     ]
 
+    provider_mode = (
+        "groq_tool_calling" if settings.LLM_PROVIDER.lower() == "groq" else "llm_tool_calling"
+    )
+
     try:
         async with httpx.AsyncClient(timeout=settings.LLM_TIMEOUT_SECONDS) as client:
-            resp = await client.post(
-                settings.LLM_API_URL,
-                headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
-                json={
-                    "model": settings.LLM_MODEL,
-                    "messages": messages,
-                    "tools": TOOL_DEFINITIONS,
-                    "tool_choice": "auto",
-                },
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            choice = data["choices"][0]["message"]
-            tool_calls = choice.get("tool_calls") or []
-            if tool_calls:
+            for _round in range(settings.LLM_MAX_TOOL_ROUNDS):
+                resp = await client.post(
+                    settings.LLM_API_URL,
+                    headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
+                    json={
+                        "model": settings.LLM_MODEL,
+                        "messages": messages,
+                        "tools": TOOL_DEFINITIONS,
+                        "tool_choice": "auto",
+                        "max_tokens": settings.LLM_MAX_TOKENS,
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                choice = data["choices"][0]["message"]
+                tool_calls = choice.get("tool_calls") or []
+                if not tool_calls:
+                    final_text = choice.get("content") or ""
+                    auth_status = facts.get("get_order_details", {}).get("status")
+                    if auth_status and auth_status not in final_text:
+                        final_text = f"{final_text.rstrip()} [Verified status: {auth_status}]"
+                    return SupportChatResponse(
+                        reply=final_text,
+                        answer=final_text,
+                        facts=facts,
+                        grounded=True,
+                        mode=provider_mode,
+                        tool_calls=traces,
+                    )
+
                 messages.append(choice)
                 for tc in tool_calls:
                     fn_name = tc["function"]["name"]
@@ -370,31 +389,28 @@ async def handle_support_chat(
                             "content": json.dumps(result),
                         }
                     )
-                resp2 = await client.post(
-                    settings.LLM_API_URL,
-                    headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
-                    json={"model": settings.LLM_MODEL, "messages": messages},
-                )
-                resp2.raise_for_status()
-                final_text = resp2.json()["choices"][0]["message"]["content"] or ""
-                auth_status = facts.get("get_order_details", {}).get("status")
-                if auth_status and auth_status not in final_text:
-                    final_text = f"{final_text.rstrip()} [Verified status: {auth_status}]"
-                return SupportChatResponse(
-                    reply=final_text,
-                    answer=final_text,
-                    facts=facts,
-                    grounded=True,
-                    mode="llm_tool_calling",
-                    tool_calls=traces,
-                )
-            text_out = choice.get("content") or ""
+
+            # Final synthesis round after tool rounds exhausted
+            resp_final = await client.post(
+                settings.LLM_API_URL,
+                headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
+                json={
+                    "model": settings.LLM_MODEL,
+                    "messages": messages,
+                    "max_tokens": settings.LLM_MAX_TOKENS,
+                },
+            )
+            resp_final.raise_for_status()
+            final_text = resp_final.json()["choices"][0]["message"]["content"] or ""
+            auth_status = facts.get("get_order_details", {}).get("status")
+            if auth_status and auth_status not in final_text:
+                final_text = f"{final_text.rstrip()} [Verified status: {auth_status}]"
             return SupportChatResponse(
-                reply=text_out,
-                answer=text_out,
+                reply=final_text,
+                answer=final_text,
                 facts=facts,
                 grounded=True,
-                mode="llm_tool_calling",
+                mode=provider_mode,
                 tool_calls=traces,
             )
     except Exception:

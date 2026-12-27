@@ -20,7 +20,14 @@ def sign_webhook(raw_body: bytes, secret: str) -> str:
 
 async def run_ai_smoke(base_url: str, webhook_secret: str) -> None:
     llm_configured = bool(os.environ.get("LLM_API_KEY") and os.environ.get("LLM_API_URL"))
-    print(f"AI_PROVIDER_CONFIGURED={llm_configured}")
+    llm_provider = os.environ.get("LLM_PROVIDER", "groq")
+    llm_model = os.environ.get("LLM_MODEL", "openai/gpt-oss-20b")
+    print(f"AI_PROVIDER_CONFIGURED={llm_configured} provider={llm_provider} model={llm_model}")
+    if not llm_configured:
+        print(
+            "NOTE: Set LLM_API_KEY (from https://console.groq.com/keys) in .env or Vercel "
+            "environment variables to verify live Groq tool calling."
+        )
 
     async with httpx.AsyncClient(base_url=base_url, timeout=20.0) as client:
         actors = (
