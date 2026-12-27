@@ -80,7 +80,7 @@ async function loadPendingOffers() {
   const container = document.getElementById("offers-list");
   container.textContent = "";
   try {
-    const data = await apiFetch(`/api/riders/${riderProfile.id}/offers`);
+    const data = await apiFetch("/api/rider/offers");
     const offers = data.offers || [];
     if (!offers.length) {
       const p = document.createElement("p");

@@ -38,6 +38,7 @@ class OrderResponse(BaseModel):
     delivery_address: str
     items_json: list
     payment_status: str
+    is_demo: bool = False
     assigned_rider_id: uuid.UUID | None = None
     dispatch_attempts: int
     created_at: datetime

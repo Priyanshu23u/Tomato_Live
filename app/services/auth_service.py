@@ -27,6 +27,8 @@ from app.schemas.auth import (
 async def register_user(db: AsyncSession, payload: RegisterRequest) -> User:
     if payload.role == UserRole.ADMIN:
         raise ForbiddenError("Public registration cannot create admin accounts")
+    if payload.email.lower().endswith("@eval.tomato.local"):
+        raise ForbiddenError("Reserved synthetic evaluation domain")
     existing = await db.execute(select(User).where(User.email == payload.email))
     if existing.scalar_one_or_none() is not None:
         raise ConflictError("Email already registered")
@@ -232,7 +234,7 @@ async def create_eval_actors_bulk(
 
     for i in range(payload.customers):
         user = User(
-            email=f"eval_cust_{tag}_{i}@example.com",
+            email=f"eval_cust_{tag}_{i}@eval.tomato.local",
             password_hash=pw_hash,
             full_name=f"Eval Customer {i}",
             role=UserRole.CUSTOMER,

@@ -72,7 +72,7 @@ async def run_smoke(base_url: str, webhook_secret: str) -> None:
         assert ord_resp.status_code == 201, f"create order failed: {ord_resp.text}"
         order = ord_resp.json()
         oid = order["id"]
-        assert order["status"] == "PAYMENT_PENDING"
+        assert order["status"] == "PLACED"
         assert order["total"] == 250
 
         # Ownership check
@@ -100,29 +100,41 @@ async def run_smoke(base_url: str, webhook_secret: str) -> None:
         )
         assert forged.status_code == 401
 
-        # 5. Valid signed payment webhook -> READY
+        # 5. Valid signed payment webhook -> stays PLACED (payment SUCCEEDED)
         sig = sign_webhook(wh_body, webhook_secret)
         wh_ok = await client.post(
             "/api/payments/webhook",
             content=wh_body,
             headers={"Content-Type": "application/json", "X-Signature": sig},
         )
-        assert wh_ok.status_code == 200 and wh_ok.json()["order_status"] == "READY"
+        assert wh_ok.status_code == 200 and wh_ok.json()["order_status"] == "PLACED"
 
-        # Replay webhook is idempotent
+        # Replay webhook rejected with 409 PAYMENT_EVENT_REPLAYED
         wh_replay = await client.post(
             "/api/payments/webhook",
             content=wh_body,
             headers={"Content-Type": "application/json", "X-Signature": sig},
         )
-        assert wh_replay.status_code == 200 and wh_replay.json().get("idempotent_replay") is True
+        assert wh_replay.status_code == 409
+        assert "PAYMENT_EVENT_REPLAYED" in wh_replay.json()["detail"]
 
-        # 6. Poll rider offers & accept
+        # Restaurant transitions: PLACED -> ACCEPTED -> READY
+        acc_ord = await client.post(
+            f"/api/orders/{oid}/status", headers=rest_h, json={"status": "ACCEPTED"}
+        )
+        assert acc_ord.status_code == 200 and acc_ord.json()["status"] == "ACCEPTED"
+        rdy_ord = await client.post(
+            f"/api/orders/{oid}/status", headers=rest_h, json={"status": "READY"}
+        )
+        assert rdy_ord.status_code == 200 and rdy_ord.json()["status"] == "READY"
+
+        # 6. Poll rider offers (exact schema) & accept
         offer_id = None
         for _ in range(30):
             offs = await client.get(f"/api/riders/{rider['id']}/offers", headers=r_h)
             assert offs.status_code == 200
             for item in offs.json().get("offers", []):
+                assert set(item.keys()) == {"offer_id", "order_id"}
                 if item["order_id"] == oid:
                     offer_id = item["offer_id"]
                     break

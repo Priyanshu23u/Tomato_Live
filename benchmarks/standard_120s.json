@@ -6,18 +6,18 @@
     "capacity": 2,
     "creation_window_seconds": 120,
     "ping_interval_seconds": 5.0,
-    "actual_creation_seconds": 119.64,
-    "actual_drain_seconds": 5.0,
-    "total_elapsed_seconds": 124.65
+    "actual_creation_seconds": 119.66,
+    "actual_drain_seconds": 4.0,
+    "total_elapsed_seconds": 123.66
   },
   "throughput": {
-    "total_http_requests": 23782,
+    "total_http_requests": 24322,
     "unexpected_errors": 0,
     "expected_conflicts": 0,
     "unexpected_error_rate_pct": 0.0,
     "initial_location_updates": 100,
-    "periodic_location_updates": 2269,
-    "periodic_location_throughput_rps": 18.2
+    "periodic_location_updates": 2246,
+    "periodic_location_throughput_rps": 18.16
   },
   "orders": {
     "created": 300,
@@ -30,30 +30,30 @@
   "latencies_ms": {
     "ready_to_first_offer": {
       "count": 300,
-      "min": 39.72,
-      "avg": 381.73,
-      "p50": 354.25,
-      "p95": 638.56,
-      "p99": 1517.97,
-      "max": 2223.56
+      "min": 28.72,
+      "avg": 352.22,
+      "p50": 338.88,
+      "p95": 623.18,
+      "p99": 1089.79,
+      "max": 1597.87
     },
     "ready_to_assigned": {
       "count": 300,
-      "min": 56.47,
-      "avg": 410.94,
-      "p50": 382.04,
-      "p95": 670.44,
-      "p99": 1741.5,
-      "max": 2463.77
+      "min": 38.83,
+      "avg": 382.92,
+      "p50": 359.95,
+      "p95": 639.82,
+      "p99": 1831.88,
+      "max": 2075.88
     },
     "offer_accept": {
       "count": 300,
-      "min": 10.47,
-      "avg": 29.2,
-      "p50": 17.02,
-      "p95": 49.51,
-      "p99": 393.89,
-      "max": 882.01
+      "min": 9.92,
+      "avg": 30.71,
+      "p50": 13.22,
+      "p95": 30.42,
+      "p99": 425.03,
+      "max": 1452.16
     }
   },
   "correctness": {
@@ -75,11 +75,11 @@
     "delivered_orders": 300,
     "dispatching_orders": 0,
     "dispatch_latency_ms": {
-      "count": 241,
-      "avg_ms": 362.98,
-      "p50_ms": 365.99,
-      "p95_ms": 630.53,
-      "p99_ms": 656.43
+      "count": 214,
+      "avg_ms": 396.89,
+      "p50_ms": 342.34,
+      "p95_ms": 638.67,
+      "p99_ms": 2132.56
     }
   },
   "surge_metrics": {

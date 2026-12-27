@@ -134,9 +134,10 @@ Public evaluator lifecycle:
 
 `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED` (or `CANCELLED` before pickup).
 
-- Orders created with `POST /api/orders` start in `PAYMENT_PENDING` (or `PLACED` when payment is confirmed). Unpaid orders cannot transition to `ACCEPTED`.
-- `POST /api/payments/webhook` transitions `PAYMENT_PENDING`/`PLACED` orders to `READY` (for immediate evaluator dispatch) and writes an `outbox_events` row in the same PostgreSQL transaction.
-- **Offer Acceptance Does Not Regress `READY`**: Accepting a rider offer via `POST /api/riders/{id}/offers/{offerId}/accept` updates `dispatch_offers.status = 'ACCEPTED'`, creates an active `order_assignments` row, and sets `orders.assigned_rider_id` without regressing a `READY` order backward to `ACCEPTED`.
+- Orders created with `POST /api/orders` start in `PLACED` with `payment_status = 'PENDING'`. Unpaid orders cannot transition to `ACCEPTED` or `READY`.
+- `POST /api/payments/webhook` sets `payment_status = 'SUCCEEDED'` and `confirmed_at` while **keeping `orders.status = 'PLACED'`** (it does not skip restaurant acceptance or trigger dispatch).
+- Only an authorized `RESTAURANT` (owner) or `ADMIN` can transition a paid `PLACED` order to `ACCEPTED`, and then `ACCEPTED` to `READY` (which writes the durable `outbox_events` row in the same PostgreSQL transaction).
+- **Offer Acceptance Does Not Regress `READY`**: Accepting a rider offer via `POST /api/riders/{id}/offers/{offerId}/accept` updates `dispatch_offers.status = 'ACCEPTED'`, creates an active `order_assignments` row, and sets `orders.assigned_rider_id` without regressing `READY` backward to `ACCEPTED`.
 
 ---
 
@@ -164,8 +165,8 @@ Public evaluator lifecycle:
 
 ## 7. Payment Security & Grounded AI Support
 
-- **Payment Webhook (`POST /api/payments/webhook`)**: Verifies `X-Signature: t=UNIX_SECONDS,v1=HEX_HMAC_SHA256` against the raw request body using `hmac.compare_digest`, rejects stale/future timestamps beyond `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS`, validates integer cents against `order.total_amount_cents`, and deduplicates both by `event_id` and by existing `PAID` state.
-- **Demo Payment (`POST /api/demo/orders/{id}/pay`)**: Separately gated by `DEMO_MODE_ENABLED` (default `false`), enforces customer authentication, order ownership, rate limiting, and server-side HMAC signing over the authoritative `order.total_amount_cents` without ever exposing `PAYMENT_WEBHOOK_SECRET` to browser JavaScript.
+- **Payment Webhook (`POST /api/payments/webhook`)**: Verifies `X-Signature: t=UNIX_SECONDS,v1=HEX_HMAC_SHA256` against the raw request body using `hmac.compare_digest`, rejects stale/future timestamps beyond `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS`, validates integer cents against `order.total_amount_cents`, and rejects duplicate/replayed `event_id`s or second payments on already-paid orders with **HTTP 409 (`PAYMENT_EVENT_REPLAYED`)** without side effects.
+- **Demo Payment (`POST /api/demo/orders/{id}/pay`)**: Separately gated by `DEMO_MODE_ENABLED` (default `false`), enforces customer authentication, order ownership, server-controlled `orders.is_demo` eligibility (only synthetic `@eval.tomato.local` orders; ordinary orders are rejected with `403`), rate limiting, and server-side HMAC signing over the authoritative `order.total_amount_cents` without exposing `PAYMENT_WEBHOOK_SECRET` to browser JavaScript.
 - **Grounded Groq AI (`POST /api/support/ask`)**: Uses `openai/gpt-oss-20b` via Groq's OpenAI-compatible endpoint (`LLM_MAX_TOOL_ROUNDS=3`) with four read-only ownership-verified tools (`get_order_details`, `get_order_timeline`, `get_rider_tracking`, `classify_delay_reason`). An authoritative fact guard prevents the LLM from contradicting backend order status/ETA, and deterministic fallback activates automatically on missing keys, timeouts, or rate limits.
 
 ---

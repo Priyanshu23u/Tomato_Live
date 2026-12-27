@@ -79,15 +79,56 @@ async def test_static_frontend_and_scoped_api_endpoints(client: AsyncClient):
     with patch.object(settings, "DEMO_MODE_ENABLED", False):
         assert (await client.post(f"/api/demo/orders/{oid}/pay", headers=cust_h)).status_code == 403
 
-    # Demo pay succeeds and is idempotent when DEMO_MODE_ENABLED=True
+    # Demo pay succeeds on synthetic order (keeps status PLACED); replay returns 409
     with patch.object(settings, "DEMO_MODE_ENABLED", True):
         pay = await client.post(f"/api/demo/orders/{oid}/pay", headers=cust_h)
         assert pay.status_code == 200
-        assert pay.json()["order_status"] == "READY"
+        assert pay.json()["order_status"] == "PLACED"
+        assert pay.json()["payment_status"] == "SUCCEEDED"
         pay_repeat = await client.post(f"/api/demo/orders/{oid}/pay", headers=cust_h)
-        assert pay_repeat.status_code == 200
+        assert pay_repeat.status_code == 409
         # Non-owner (restaurant/other user) cannot trigger demo pay
         assert (await client.post(f"/api/demo/orders/{oid}/pay", headers=rest_h)).status_code == 403
+
+        # Ordinary non-demo registered customer order is rejected by /api/demo/orders/{id}/pay
+        reg_resp = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": f"ordinary_{tag}@example.com",
+                "password": "password123",
+                "full_name": "Ordinary Customer",
+                "role": "customer",
+            },
+        )
+        assert reg_resp.status_code == 201
+        login_resp = await client.post(
+            "/api/v1/auth/login",
+            json={"email": f"ordinary_{tag}@example.com", "password": "password123"},
+        )
+        assert login_resp.status_code == 200
+        ord_cust_h = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+        non_demo_ord = await client.post(
+            "/api/orders",
+            headers={**ord_cust_h, "Idempotency-Key": f"nondemo-{tag}"},
+            json={
+                "restaurant_id": rest["id"],
+                "delivery_lat": 12.98,
+                "delivery_lng": 77.60,
+                "items": [{"name": "Salad", "quantity": 1, "price_cents": 200}],
+            },
+        )
+        assert non_demo_ord.status_code == 201
+        assert non_demo_ord.json()["is_demo"] is False
+        assert (
+            await client.post(
+                f"/api/demo/orders/{non_demo_ord.json()['id']}/pay", headers=ord_cust_h
+            )
+        ).status_code == 403
+
+    # Frontend rider offers endpoint returns list cleanly
+    rd_offers = await client.get("/api/rider/offers", headers=rider_h)
+    assert rd_offers.status_code == 200
+    assert "offers" in rd_offers.json()
 
     # Scoped lists
     c_orders = await client.get("/api/orders", headers=cust_h)

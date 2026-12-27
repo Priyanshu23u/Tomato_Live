@@ -82,8 +82,9 @@ async def create_order(
         raise AppError(status_code=422, detail="Order must include items or total")
 
     now = datetime.now(UTC)
-    initial_status = OrderStatus.READY if payload.auto_confirm else OrderStatus.PAYMENT_PENDING
+    initial_status = OrderStatus.READY if payload.auto_confirm else OrderStatus.PLACED
     payment_status = "SUCCEEDED" if payload.auto_confirm else "PENDING"
+    is_demo = customer.email.endswith("@eval.tomato.local")
 
     order = Order(
         customer_id=customer.id,
@@ -95,6 +96,7 @@ async def create_order(
         delivery_address=payload.delivery_address,
         items_json=items_json,
         payment_status=payment_status,
+        is_demo=is_demo,
         confirmed_at=now if payload.auto_confirm else None,
     )
     db.add(order)
@@ -359,7 +361,7 @@ async def process_payment_webhook(
     )
     rec = existing.scalar_one_or_none()
     if rec is not None:
-        return {**rec.response_body, "idempotent_replay": True}
+        raise ConflictError("PAYMENT_EVENT_REPLAYED: Payment event already processed")
 
     res = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = res.scalar_one_or_none()
@@ -382,32 +384,19 @@ async def process_payment_webhook(
 
     if is_success:
         if order.payment_status == "SUCCEEDED" or order.payment_event_id is not None:
-            # Different event_id for an already-paid order: do not create duplicate side effects
-            resp_body = {
-                "status": "already_paid",
-                "event_id": event_id,
-                "order_id": str(order.id),
-                "order_status": order.status.value,
-            }
-        elif order.status in (OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING):
+            raise ConflictError("PAYMENT_EVENT_REPLAYED: Order payment already succeeded")
+        if order.status in (OrderStatus.PLACED, OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING):
             order.payment_status = "SUCCEEDED"
             order.payment_event_id = event_id
             order.confirmed_at = now
-            order.status = OrderStatus.READY
-            db.add(
-                OutboxEvent(
-                    aggregate_type="order",
-                    aggregate_id=order.id,
-                    event_type="order.ready",
-                    payload={"order_id": str(order.id)},
-                )
-            )
-            should_publish = True
+            if order.status in (OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING):
+                order.status = OrderStatus.PLACED
             resp_body = {
                 "status": "processed",
                 "event_id": event_id,
                 "order_id": str(order.id),
                 "order_status": order.status.value,
+                "payment_status": order.payment_status,
             }
         else:
             resp_body = {
@@ -415,6 +404,7 @@ async def process_payment_webhook(
                 "event_id": event_id,
                 "order_id": str(order.id),
                 "order_status": order.status.value,
+                "payment_status": order.payment_status,
             }
     elif is_failure:
         if order.status in (OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING):
@@ -446,19 +436,9 @@ async def process_payment_webhook(
     )
     try:
         await db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         await db.rollback()
-        dup = await db.execute(
-            select(IdempotencyRecord).where(
-                IdempotencyRecord.idempotency_key == event_id,
-                IdempotencyRecord.method == "WEBHOOK",
-                IdempotencyRecord.path == route_path,
-            )
-        )
-        dup_rec = dup.scalar_one_or_none()
-        if dup_rec is not None:
-            return {**dup_rec.response_body, "idempotent_replay": True}
-        return {**resp_body, "idempotent_replay": True}
+        raise ConflictError("PAYMENT_EVENT_REPLAYED: Payment event already processed") from exc
 
     if should_publish:
         try:

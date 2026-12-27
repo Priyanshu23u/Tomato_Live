@@ -72,13 +72,13 @@ function renderOrders() {
       tdAct.appendChild(btn);
     };
 
-    if (o.status === "PAYMENT_PENDING" && o.payment_status === "SUCCEEDED") {
+    if ((o.status === "PLACED" || o.status === "PAYMENT_PENDING") && o.payment_status === "SUCCEEDED") {
       addAction("Accept", "ACCEPTED", "btn-tomato");
     }
     if (o.status === "ACCEPTED" || o.status === "CONFIRMED") {
       addAction("Mark READY", "READY", "btn-success");
     }
-    if (["PAYMENT_PENDING", "ACCEPTED", "READY", "DISPATCHING"].includes(o.status)) {
+    if (["PLACED", "PAYMENT_PENDING", "ACCEPTED", "READY", "DISPATCHING"].includes(o.status)) {
       addAction("Cancel", "CANCELLED", "btn-outline-danger");
     }
 

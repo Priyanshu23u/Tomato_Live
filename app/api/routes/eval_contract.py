@@ -202,10 +202,7 @@ async def eval_get_rider_offers(
 ) -> RiderOffersListResponse:
     offers = await get_pending_offers_for_rider(db, current_user, target_rider_id=rider_id)
     return RiderOffersListResponse(
-        offers=[
-            RiderOfferItem(offer_id=o.id, order_id=o.order_id, expires_at=o.expires_at)
-            for o in offers
-        ]
+        offers=[RiderOfferItem(offer_id=o.id, order_id=o.order_id) for o in offers]
     )
 
 

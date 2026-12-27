@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -10,6 +10,7 @@ from app.database import Base
 
 
 class OrderStatus(str, enum.Enum):
+    PLACED = "PLACED"
     CREATED = "CREATED"
     PAYMENT_PENDING = "PAYMENT_PENDING"
     CONFIRMED = "CONFIRMED"
@@ -24,19 +25,24 @@ class OrderStatus(str, enum.Enum):
 
 
 VALID_ORDER_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
-    OrderStatus.CREATED: {OrderStatus.PAYMENT_PENDING, OrderStatus.CANCELLED},
-    OrderStatus.PAYMENT_PENDING: {
+    OrderStatus.PLACED: {
+        OrderStatus.ACCEPTED,
         OrderStatus.CONFIRMED,
-        OrderStatus.READY,
+        OrderStatus.CANCELLED,
+        OrderStatus.FAILED,
+    },
+    OrderStatus.CREATED: {OrderStatus.PLACED, OrderStatus.PAYMENT_PENDING, OrderStatus.CANCELLED},
+    OrderStatus.PAYMENT_PENDING: {
+        OrderStatus.ACCEPTED,
+        OrderStatus.CONFIRMED,
         OrderStatus.CANCELLED,
         OrderStatus.FAILED,
     },
     OrderStatus.CONFIRMED: {OrderStatus.READY, OrderStatus.DISPATCHING, OrderStatus.CANCELLED},
     OrderStatus.READY: {
-        OrderStatus.ACCEPTED,
-        OrderStatus.ASSIGNED,
-        OrderStatus.DISPATCHING,
         OrderStatus.PICKED_UP,
+        OrderStatus.DISPATCHING,
+        OrderStatus.ASSIGNED,
         OrderStatus.CANCELLED,
         OrderStatus.FAILED,
     },
@@ -48,7 +54,6 @@ VALID_ORDER_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
         OrderStatus.FAILED,
     },
     OrderStatus.ACCEPTED: {
-        OrderStatus.PICKED_UP,
         OrderStatus.READY,
         OrderStatus.DISPATCHING,
         OrderStatus.CANCELLED,
@@ -82,7 +87,7 @@ class Order(Base):
     status: Mapped[OrderStatus] = mapped_column(
         Enum(OrderStatus, name="order_status_enum", values_callable=lambda e: [x.value for x in e]),
         nullable=False,
-        default=OrderStatus.PAYMENT_PENDING,
+        default=OrderStatus.PLACED,
         index=True,
     )
     total_amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -92,6 +97,7 @@ class Order(Base):
     items_json: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     payment_status: Mapped[str] = mapped_column(String(40), nullable=False, default="PENDING")
     payment_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     assigned_rider_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("riders.id", ondelete="SET NULL"),

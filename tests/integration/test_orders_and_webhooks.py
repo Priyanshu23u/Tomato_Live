@@ -37,7 +37,7 @@ async def test_order_idempotency_and_signed_webhook(client: AsyncClient):
     )
     assert o1.status_code == 201
     order_id = o1.json()["id"]
-    assert o1.json()["status"] == "PAYMENT_PENDING"
+    assert o1.json()["status"] == "PLACED"
 
     # Replay same idempotency key returns exact same order
     o2 = await client.post(
@@ -64,7 +64,7 @@ async def test_order_idempotency_and_signed_webhook(client: AsyncClient):
     )
     assert bad_wh.status_code == 401
 
-    # Valid webhook transitions order to READY
+    # Valid webhook confirms payment and keeps order PLACED
     sig = compute_webhook_signature(wh_bytes)
     good_wh = await client.post(
         "/api/v1/webhooks/payment",
@@ -72,7 +72,8 @@ async def test_order_idempotency_and_signed_webhook(client: AsyncClient):
         headers={"Content-Type": "application/json", "X-Signature": sig},
     )
     assert good_wh.status_code == 200
-    assert good_wh.json()["order_status"] == "READY"
+    assert good_wh.json()["order_status"] == "PLACED"
+    assert good_wh.json()["payment_status"] == "SUCCEEDED"
 
 
 @pytest.mark.asyncio

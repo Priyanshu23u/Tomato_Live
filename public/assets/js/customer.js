@@ -94,7 +94,7 @@ async function loadOrders() {
       const tdAct = document.createElement("td");
       tdAct.className = "d-flex gap-1 flex-wrap";
 
-      if (o.payment_status === "PENDING" && o.status === "PAYMENT_PENDING") {
+      if (o.payment_status === "PENDING" && o.status === "PLACED" && o.is_demo) {
         const payBtn = document.createElement("button");
         payBtn.className = "btn btn-sm btn-tomato";
         payBtn.textContent = "Demo Pay";
@@ -102,7 +102,7 @@ async function loadOrders() {
           payBtn.disabled = true;
           try {
             await apiFetch(`/api/demo/orders/${o.id}/pay`, { method: "POST" });
-            showToast("Demo payment succeeded — order is READY for dispatch");
+            showToast("Demo payment succeeded — waiting for restaurant acceptance");
             await loadOrders();
           } catch (err) {
             showToast(err.detail, true);
@@ -124,7 +124,7 @@ async function loadOrders() {
       supLink.textContent = "Support";
       tdAct.appendChild(supLink);
 
-      if (["PAYMENT_PENDING", "CONFIRMED", "READY", "DISPATCHING", "ACCEPTED"].includes(o.status)) {
+      if (["PLACED", "PAYMENT_PENDING", "CONFIRMED", "READY", "DISPATCHING", "ACCEPTED"].includes(o.status)) {
         const cancelBtn = document.createElement("button");
         cancelBtn.className = "btn btn-sm btn-outline-danger";
         cancelBtn.textContent = "Cancel";

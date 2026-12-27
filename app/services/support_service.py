@@ -153,9 +153,13 @@ async def _execute_tool(
             reason_code = "on_track"
             explanation = "Order is progressing normally."
 
-            if order.status == OrderStatus.PAYMENT_PENDING:
-                reason_code = "awaiting_payment"
-                explanation = "Payment has not been confirmed yet."
+            if order.status in (OrderStatus.PLACED, OrderStatus.PAYMENT_PENDING):
+                if order.payment_status != "SUCCEEDED":
+                    reason_code = "awaiting_payment"
+                    explanation = "Payment has not been confirmed yet."
+                else:
+                    reason_code = "awaiting_restaurant_acceptance"
+                    explanation = "Payment is confirmed; waiting for the restaurant to accept."
             elif order.status in (OrderStatus.READY, OrderStatus.DISPATCHING):
                 wait_sec = (now - order.confirmed_at).total_seconds() if order.confirmed_at else 0.0
                 if expired_offers > 0:

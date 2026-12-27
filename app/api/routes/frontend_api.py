@@ -20,6 +20,7 @@ from app.models.rider import Rider
 from app.models.user import User, UserRole
 from app.redis_client import get_redis
 from app.schemas.order import OrderResponse
+from app.services.dispatch_service import get_pending_offers_for_rider
 from app.services.order_service import get_order_for_user, process_payment_webhook
 from app.services.surge_service import compute_surge_snapshot
 
@@ -132,6 +133,25 @@ async def list_rider_active_orders(
     }
 
 
+@router.get("/rider/offers")
+async def list_rider_offer_details(
+    current_user: User = Depends(require_roles(UserRole.RIDER, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Frontend-specific offer endpoint with expiration timestamps for countdown UI."""
+    offers = await get_pending_offers_for_rider(db, current_user)
+    return {
+        "offers": [
+            {
+                "offer_id": str(o.id),
+                "order_id": str(o.order_id),
+                "expires_at": o.expires_at.isoformat(),
+            }
+            for o in offers
+        ]
+    }
+
+
 @router.get("/admin/overview")
 async def admin_overview(
     current_user: User = Depends(require_roles(UserRole.ADMIN)),
@@ -193,6 +213,8 @@ async def demo_mock_pay_order(
     )
 
     order = await get_order_for_user(db, order_id, current_user)
+    if not order.is_demo:
+        raise ForbiddenError("Only synthetic demonstration orders are eligible for demo payment")
     event_id = f"demo_pay_{order.id}"
     payload = (
         f'{{"id":"{event_id}","type":"payment.succeeded",'

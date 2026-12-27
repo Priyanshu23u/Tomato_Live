@@ -375,7 +375,7 @@ async def test_outbox_recovery_and_concurrent_webhooks(client: AsyncClient):
     )
     order_id = ord_resp.json()["id"]
 
-    # 10 concurrent identical payment webhooks -> all 200, only 1 OutboxEvent created
+    # 10 concurrent identical payment webhooks -> 1 succeeds (200), 9 rejected (409), 0 outbox yet
     wh_body = json.dumps(
         {
             "id": f"evt_conc_{uuid.uuid4().hex[:8]}",
@@ -394,9 +394,33 @@ async def test_outbox_recovery_and_concurrent_webhooks(client: AsyncClient):
             for _ in range(10)
         )
     )
-    assert all(r.status_code == 200 for r in resps)
+    codes = sorted(r.status_code for r in resps)
+    assert codes == [200] + [409] * 9
 
     factory = get_session_factory()
+    async with factory() as db:
+        outbox_before_ready = (
+            await db.execute(
+                select(func.count(OutboxEvent.id)).where(
+                    OutboxEvent.aggregate_id == uuid.UUID(order_id)
+                )
+            )
+        ).scalar_one()
+        assert outbox_before_ready == 0
+
+    # Restaurant transitions PLACED -> ACCEPTED -> READY -> creates 1 OutboxEvent
+    rest_h = {"Authorization": f"Bearer {rest['token']}"}
+    assert (
+        await client.post(
+            f"/api/orders/{order_id}/status", headers=rest_h, json={"status": "ACCEPTED"}
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            f"/api/orders/{order_id}/status", headers=rest_h, json={"status": "READY"}
+        )
+    ).status_code == 200
+
     async with factory() as db:
         outbox_cnt = (
             await db.execute(

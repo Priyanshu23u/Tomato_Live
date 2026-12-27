@@ -154,14 +154,14 @@ Public self-registration (`POST /api/v1/auth/register`) intentionally blocks `ad
 
 See [`docs/API.md`](docs/API.md) for full request/response schemas. Mandatory evaluator routes:
 - `POST /api/eval/actors` — Bulk synthetic actor provisioning (`riders`, `restaurants`, `customers`)
-- `POST /api/orders` — Idempotent order creation (`Idempotency-Key` required; returns `id`, `status`, `total`)
-- `POST /api/orders/{id}/status` — Legal order state transitions
+- `POST /api/orders` — Idempotent order creation (`Idempotency-Key` required; creates `status: "PLACED"`, `payment_status: "PENDING"`; returns `id`, `status`, `total`)
+- `POST /api/orders/{id}/status` — Legal order state transitions (`PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`)
 - `POST /api/riders/{id}/location` — High-frequency GPS ingestion & 60s online heartbeat
 - `GET /api/riders/{id}/offers` — Pending rider offers (`{"offers": [{"offer_id": "...", "order_id": "..."}]}`)
-- `POST /api/riders/{id}/offers/{offerId}/accept` — Lock-safe offer acceptance with `clock_timestamp()` expiration
+- `POST /api/riders/{id}/offers/{offerId}/accept` — Lock-safe offer acceptance with `clock_timestamp()` expiration (keeps order `READY`)
 - `GET /api/orders/{id}` — Order details
 - `GET /api/orders/{id}/track` — Authenticated SSE live tracking (`text/event-stream`) & dynamic ETA
-- `POST /api/payments/webhook` — Timestamped HMAC-SHA256 (`X-Signature: t=...,v1=...`) raw-body verification
+- `POST /api/payments/webhook` — Timestamped HMAC-SHA256 (`X-Signature: t=...,v1=...`) raw-body verification (sets `payment_status: "SUCCEEDED"` while keeping `status: "PLACED"`; rejects replays with `HTTP 409 PAYMENT_EVENT_REPLAYED`)
 - `POST /api/support/ask` — Grounded Groq AI support with read-only tools
 - `GET /docs` & `GET /health` — OpenAPI docs & API/PG/Redis/Worker health
 
@@ -200,10 +200,10 @@ python scripts/smoke_ai_provider.py --base-url http://127.0.0.1:8000
 python scripts/verify_browser.py --base-url http://127.0.0.1:8000
 ```
 
-- **Automated Test Suite**: `31 / 31` tests passing (unit, integration, concurrency, lock-wait expiration, outbox recovery, Neon URL normalization, demo payment security, and frontend/Vercel entrypoint checks).
+- **Automated Test Suite**: `32 / 32` tests passing (unit, integration, concurrency, lock-wait expiration, outbox recovery, Neon URL normalization, demo payment isolation, and exact evaluator contract checks).
 - **Live Groq AI Smoke Test**: `AI_SMOKE_PASSED mode=groq_tool_calling` (`openai/gpt-oss-20b`).
 - **Playwright Browser Verification**: `PLAYWRIGHT_VERIFICATION_PASSED pages=10 viewports=3` (desktop `1440x900`, tablet `768x1024`, mobile `375x812`, plus registration and 5-step demo workflow).
-- **Historical Isolated Benchmarks (Phase 3, `docker compose -p tomato_bench`)**: `300/300` orders delivered in `123.64s` (`23,765` requests, `0` errors, `0` double assignments, `0` capacity violations). See [`BENCHMARKS.md`](BENCHMARKS.md) and [`benchmarks/`](benchmarks/).
+- **Fresh Isolated Benchmark (120s, `docker compose -p tomato_bench_contract`)**: `300/300` orders delivered in `123.66s` (`24,322` requests, `0` errors, `ready_to_first_offer p95 623.18 ms`, `ready_to_assigned p95 639.82 ms`, `0` double assignments, `0` capacity violations). See [`BENCHMARKS.md`](BENCHMARKS.md) and [`benchmarks/`](benchmarks/).
 
 ---
 

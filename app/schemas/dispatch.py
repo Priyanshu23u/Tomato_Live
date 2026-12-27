@@ -21,7 +21,6 @@ class DispatchOfferResponse(BaseModel):
 class RiderOfferItem(BaseModel):
     offer_id: uuid.UUID
     order_id: uuid.UUID
-    expires_at: datetime | None = None
 
 
 class RiderOffersListResponse(BaseModel):

@@ -298,7 +298,6 @@ async def run_simulation(
                         }
                     ).encode("utf-8")
                     sig = sign_timestamped_webhook(wh_bytes, webhook_secret)
-                    order_confirmed_at[oid] = time.perf_counter()
                     w_resp = await client.post(
                         "/api/payments/webhook",
                         content=wh_bytes,
@@ -314,7 +313,22 @@ async def run_simulation(
                             content=wh_bytes,
                             headers={"Content-Type": "application/json", "X-Signature": sig},
                         )
-                        stats.record(w_dup.status_code, {200}, f"dup_wh {w_dup.status_code}")
+                        stats.record(w_dup.status_code, {409}, f"dup_wh {w_dup.status_code}")
+
+                    # Restaurant transitions: PLACED -> ACCEPTED -> READY
+                    acc_resp = await client.post(
+                        f"/api/orders/{oid}/status",
+                        headers={"Authorization": f"Bearer {rest['token']}"},
+                        json={"status": "ACCEPTED"},
+                    )
+                    stats.record(acc_resp.status_code, {200}, f"accept {acc_resp.status_code}")
+                    order_confirmed_at[oid] = time.perf_counter()
+                    rdy_resp = await client.post(
+                        f"/api/orders/{oid}/status",
+                        headers={"Authorization": f"Bearer {rest['token']}"},
+                        json={"status": "READY"},
+                    )
+                    stats.record(rdy_resp.status_code, {200}, f"ready {rdy_resp.status_code}")
                 except Exception as exc:
                     stats.record(None, {200}, f"order exc: {exc}")
 

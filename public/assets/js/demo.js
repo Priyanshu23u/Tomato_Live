@@ -92,7 +92,21 @@ document.getElementById("step-pay").addEventListener("click", async () => {
       auth: false,
       headers: { Authorization: `Bearer ${demoState.customer.token}` },
     });
-    logStep(`Demo payment processed -> order status: ${res.order_status}`);
+    const acc = await apiFetch(`/api/orders/${demoState.order.id}/status`, {
+      method: "POST",
+      auth: false,
+      headers: { Authorization: `Bearer ${demoState.restaurant.token}` },
+      body: { status: "ACCEPTED" },
+    });
+    const rdy = await apiFetch(`/api/orders/${demoState.order.id}/status`, {
+      method: "POST",
+      auth: false,
+      headers: { Authorization: `Bearer ${demoState.restaurant.token}` },
+      body: { status: "READY" },
+    });
+    logStep(
+      `Demo payment (${res.payment_status}) -> ${acc.status} -> order status: ${rdy.status}`,
+    );
   } catch (err) {
     showToast(err.detail, true);
   }

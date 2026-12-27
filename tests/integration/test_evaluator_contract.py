@@ -63,10 +63,10 @@ async def test_evaluator_contract_end_to_end(client: AsyncClient):
     assert ord_resp.status_code == 201
     order_data = ord_resp.json()
     order_id = order_data["id"]
-    assert order_data["status"] == "PAYMENT_PENDING"
+    assert order_data["status"] == "PLACED"
     assert order_data["total"] == 250
 
-    # 4. Unpaid order cannot transition to ACCEPTED
+    # 4. Unpaid order cannot transition to ACCEPTED or READY
     bad_status = await client.post(
         f"/api/orders/{order_id}/status",
         headers=rest_h,
@@ -127,7 +127,7 @@ async def test_evaluator_contract_end_to_end(client: AsyncClient):
         )
     ).status_code == 400
 
-    # Valid payment webhook
+    # Valid payment webhook updates payment_status=SUCCEEDED and keeps status=PLACED
     valid_sig = compute_timestamped_webhook_signature(wh_body)
     ok_wh = await client.post(
         "/api/payments/webhook",
@@ -135,9 +135,19 @@ async def test_evaluator_contract_end_to_end(client: AsyncClient):
         headers={"X-Signature": valid_sig},
     )
     assert ok_wh.status_code == 200
-    assert ok_wh.json()["order_status"] == "READY"
+    assert ok_wh.json()["order_status"] == "PLACED"
+    assert ok_wh.json()["payment_status"] == "SUCCEEDED"
 
-    # Different event_id for already-paid order does not create duplicate payment
+    # Replayed same event_id -> 409 PAYMENT_EVENT_REPLAYED
+    replay_wh = await client.post(
+        "/api/payments/webhook",
+        content=wh_body,
+        headers={"X-Signature": valid_sig},
+    )
+    assert replay_wh.status_code == 409
+    assert "PAYMENT_EVENT_REPLAYED" in replay_wh.json()["detail"]
+
+    # Different event_id for already-paid order -> 409 PAYMENT_EVENT_REPLAYED
     dup_evt_body = json.dumps(
         {
             "id": f"evt_dup_{uuid.uuid4().hex[:8]}",
@@ -151,8 +161,30 @@ async def test_evaluator_contract_end_to_end(client: AsyncClient):
         content=dup_evt_body,
         headers={"X-Signature": dup_sig},
     )
-    assert dup_wh.status_code == 200
-    assert dup_wh.json()["status"] == "already_paid"
+    assert dup_wh.status_code == 409
+    assert "PAYMENT_EVENT_REPLAYED" in dup_wh.json()["detail"]
+
+    # Cannot skip ACCEPTED to READY directly from PLACED
+    skip_rdy = await client.post(
+        f"/api/orders/{order_id}/status",
+        headers=rest_h,
+        json={"status": "READY"},
+    )
+    assert skip_rdy.status_code == 409
+
+    # Restaurant transitions: PLACED -> ACCEPTED -> READY
+    acc_ord = await client.post(
+        f"/api/orders/{order_id}/status",
+        headers=rest_h,
+        json={"status": "ACCEPTED"},
+    )
+    assert acc_ord.status_code == 200 and acc_ord.json()["status"] == "ACCEPTED"
+    rdy_ord = await client.post(
+        f"/api/orders/{order_id}/status",
+        headers=rest_h,
+        json={"status": "READY"},
+    )
+    assert rdy_ord.status_code == 200 and rdy_ord.json()["status"] == "READY"
 
     # 6. Rider location ping
     loc_resp = await client.post(
