@@ -74,15 +74,20 @@ async def test_static_frontend_and_scoped_api_endpoints(client: AsyncClient):
     assert ord_resp.status_code == 201
     oid = ord_resp.json()["id"]
 
-    # Demo pay blocked when EVAL_HOOK_ENABLED=False
+    # Demo pay blocked when DEMO_MODE_ENABLED=False
     settings = get_settings()
-    with patch.object(settings, "EVAL_HOOK_ENABLED", False):
+    with patch.object(settings, "DEMO_MODE_ENABLED", False):
         assert (await client.post(f"/api/demo/orders/{oid}/pay", headers=cust_h)).status_code == 403
 
-    # Demo pay succeeds when EVAL_HOOK_ENABLED=True
-    pay = await client.post(f"/api/demo/orders/{oid}/pay", headers=cust_h)
-    assert pay.status_code == 200
-    assert pay.json()["order_status"] == "READY"
+    # Demo pay succeeds and is idempotent when DEMO_MODE_ENABLED=True
+    with patch.object(settings, "DEMO_MODE_ENABLED", True):
+        pay = await client.post(f"/api/demo/orders/{oid}/pay", headers=cust_h)
+        assert pay.status_code == 200
+        assert pay.json()["order_status"] == "READY"
+        pay_repeat = await client.post(f"/api/demo/orders/{oid}/pay", headers=cust_h)
+        assert pay_repeat.status_code == 200
+        # Non-owner (restaurant/other user) cannot trigger demo pay
+        assert (await client.post(f"/api/demo/orders/{oid}/pay", headers=rest_h)).status_code == 403
 
     # Scoped lists
     c_orders = await client.get("/api/orders", headers=cust_h)

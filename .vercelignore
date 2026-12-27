@@ -12,8 +12,6 @@ docs
 *.md
 docker-compose.yml
 Dockerfile
-railway.api.toml
-railway.worker.toml
 .env
 .env.*
 !.env.example

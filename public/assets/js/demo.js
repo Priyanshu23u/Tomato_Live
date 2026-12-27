@@ -35,7 +35,7 @@ document.getElementById("step-actors").addEventListener("click", async () => {
         riders: 1,
         restaurants: 1,
         customers: 1,
-        near: { lat: 12.9716, lng: 77.5946 },
+        near: { lat: 12.9352, lng: 77.6245 },
         rider_capacity: 2,
       },
     });
@@ -47,7 +47,7 @@ document.getElementById("step-actors").addEventListener("click", async () => {
       method: "POST",
       headers: { Authorization: `Bearer ${demoState.rider.token}` },
       auth: false,
-      body: { lat: 12.9716, lng: 77.5946, is_online: true },
+      body: { lat: 12.9352, lng: 77.6245, is_online: true },
     });
 
     logStep(
@@ -71,8 +71,8 @@ document.getElementById("step-order").addEventListener("click", async () => {
       },
       body: {
         restaurant_id: demoState.restaurant.id,
-        delivery_lat: 12.98,
-        delivery_lng: 77.6,
+        delivery_lat: 12.942,
+        delivery_lng: 77.63,
         delivery_address: "Demo Avenue",
         items: [{ name: "Demo Margherita", quantity: 1, price_cents: 250 }],
       },
@@ -132,7 +132,7 @@ document.getElementById("step-complete").addEventListener("click", async () => {
       method: "POST",
       auth: false,
       headers: { Authorization: `Bearer ${demoState.rider.token}` },
-      body: { lat: 12.976, lng: 77.598, is_online: true },
+      body: { lat: 12.939, lng: 77.628, is_online: true },
     });
     await apiFetch(`/api/orders/${demoState.order.id}/status`, {
       method: "POST",

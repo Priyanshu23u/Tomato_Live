@@ -3,12 +3,18 @@ import asyncio
 import hashlib
 import hmac
 import json
-import os
 import sys
 import time
 import uuid
+from pathlib import Path
 
 import httpx
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from app.config import get_settings  # noqa: E402
 
 
 def sign_webhook(raw_body: bytes, secret: str) -> str:
@@ -19,15 +25,13 @@ def sign_webhook(raw_body: bytes, secret: str) -> str:
 
 
 async def run_ai_smoke(base_url: str, webhook_secret: str) -> None:
-    llm_configured = bool(os.environ.get("LLM_API_KEY") and os.environ.get("LLM_API_URL"))
-    llm_provider = os.environ.get("LLM_PROVIDER", "groq")
-    llm_model = os.environ.get("LLM_MODEL", "openai/gpt-oss-20b")
+    settings = get_settings()
+    llm_configured = bool(settings.LLM_API_KEY and settings.LLM_API_URL)
+    llm_provider = settings.LLM_PROVIDER
+    llm_model = settings.LLM_MODEL
     print(f"AI_PROVIDER_CONFIGURED={llm_configured} provider={llm_provider} model={llm_model}")
     if not llm_configured:
-        print(
-            "NOTE: Set LLM_API_KEY (from https://console.groq.com/keys) in .env or Vercel "
-            "environment variables to verify live Groq tool calling."
-        )
+        print("NOTE: Set LLM_API_KEY or GROQ_API_KEY in .env to verify live Groq tool calling.")
 
     async with httpx.AsyncClient(base_url=base_url, timeout=20.0) as client:
         actors = (

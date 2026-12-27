@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     API_PORT: int = 8000
     CORS_ALLOW_ORIGINS: str = "*"
     EVAL_HOOK_ENABLED: bool = False
+    DEMO_MODE_ENABLED: bool = False
     SSE_MAX_DURATION_SECONDS: int = 45
 
     # Security & Auth
@@ -82,6 +83,7 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "groq"
     LLM_API_URL: str = "https://api.groq.com/openai/v1/chat/completions"
     LLM_API_KEY: str = ""
+    GROQ_API_KEY: str = ""
     LLM_MODEL: str = "openai/gpt-oss-20b"
     LLM_TIMEOUT_SECONDS: float = 15.0
     LLM_MAX_TOKENS: int = 512
@@ -107,7 +109,10 @@ class Settings(BaseSettings):
         clean_query = urlencode(qs, doseq=True)
         self.DATABASE_URL = urlunparse(parsed._replace(query=clean_query))
 
-        if "DATABASE_SYNC_URL" not in self.model_fields_set and "localhost:5432" not in raw_url:
+        if not self.LLM_API_KEY and self.GROQ_API_KEY:
+            self.LLM_API_KEY = self.GROQ_API_KEY
+
+        if "DATABASE_SYNC_URL" not in self.model_fields_set:
             sync_parsed = urlparse(
                 raw_url.replace("postgresql+asyncpg://", "postgresql+psycopg2://", 1)
             )

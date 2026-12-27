@@ -8,6 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.core.deps import get_current_user, require_roles
 from app.core.exceptions import ForbiddenError, NotFoundError
+from app.core.rate_limit import check_rate_limit
+from app.core.security import (
+    compute_timestamped_webhook_signature,
+    verify_timestamped_webhook_signature,
+)
 from app.database import get_db
 from app.models.order import Order, OrderStatus
 from app.models.restaurant import Restaurant
@@ -173,18 +178,41 @@ async def demo_mock_pay_order(
     redis: Redis = Depends(get_redis),
 ) -> dict:
     """
-    Synthetic demonstration payment endpoint (only enabled when EVAL_HOOK_ENABLED=true).
+    Synthetic demonstration payment endpoint (only enabled when DEMO_MODE_ENABLED=true).
     Never exposes PAYMENT_WEBHOOK_SECRET to browser JavaScript.
     """
     settings = get_settings()
-    if not settings.EVAL_HOOK_ENABLED:
+    if not settings.DEMO_MODE_ENABLED:
         raise ForbiddenError("Demo payment endpoint is disabled")
 
+    await check_rate_limit(
+        redis,
+        scope="demo_pay",
+        identifier=str(current_user.id),
+        limit_per_minute=settings.RATE_LIMIT_ORDERS_PER_MIN,
+    )
+
     order = await get_order_for_user(db, order_id, current_user)
+    event_id = f"demo_pay_{order.id}"
+    payload = (
+        f'{{"id":"{event_id}","type":"payment.succeeded",'
+        f'"data":{{"order_id":"{order.id}","amount":{order.total_amount_cents}}}}}'
+    ).encode()
+    sig_header = compute_timestamped_webhook_signature(
+        payload, secret=settings.PAYMENT_WEBHOOK_SECRET
+    )
+    ok, reason = verify_timestamped_webhook_signature(
+        payload,
+        sig_header,
+        secret=settings.PAYMENT_WEBHOOK_SECRET,
+        tolerance_seconds=settings.WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS,
+    )
+    if not ok:
+        raise ForbiddenError(f"Payment signature verification failed: {reason}")
     return await process_payment_webhook(
         db=db,
         redis=redis,
-        event_id=f"demo_pay_{order.id}_{uuid.uuid4().hex[:6]}",
+        event_id=event_id,
         event_type="payment.succeeded",
         order_id=order.id,
         expected_amount=order.total_amount_cents,
