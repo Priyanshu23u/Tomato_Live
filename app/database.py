@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import (
@@ -23,11 +24,17 @@ def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
         settings = get_settings()
+        is_serverless = bool(os.environ.get("VERCEL"))
+        pool_size = 3 if is_serverless else settings.DB_POOL_SIZE
+        max_overflow = 5 if is_serverless else settings.DB_MAX_OVERFLOW
+        connect_args = {"ssl": "require"} if settings.DB_SSL_REQUIRED else {}
+
         _engine = create_async_engine(
             settings.DATABASE_URL,
-            pool_size=settings.DB_POOL_SIZE,
-            max_overflow=settings.DB_MAX_OVERFLOW,
+            pool_size=pool_size,
+            max_overflow=max_overflow,
             pool_pre_ping=True,
+            connect_args=connect_args,
             echo=False,
         )
     return _engine

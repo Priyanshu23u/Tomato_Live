@@ -105,19 +105,25 @@ async def reclaim_pending_messages(consumer_name: str) -> None:
 
 
 async def worker_heartbeat_loop(stop_event: asyncio.Event, consumer_name: str) -> None:
+    settings = get_settings()
     redis = get_redis()
     while not stop_event.is_set():
         try:
-            await redis.setex("worker:heartbeat", 10, consumer_name)
+            await redis.setex(
+                "worker:heartbeat", settings.WORKER_HEARTBEAT_TTL_SECONDS, consumer_name
+            )
         except Exception:
             pass
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=3.0)
+            await asyncio.wait_for(
+                stop_event.wait(), timeout=settings.WORKER_HEARTBEAT_INTERVAL_SECONDS
+            )
         except TimeoutError:
             pass
 
 
 async def outbox_relay_loop(stop_event: asyncio.Event) -> None:
+    settings = get_settings()
     factory = get_session_factory()
     redis = get_redis()
     while not stop_event.is_set():
@@ -127,12 +133,15 @@ async def outbox_relay_loop(stop_event: asyncio.Event) -> None:
         except Exception as exc:
             logger.error("Outbox relay error: %s", exc)
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=0.5)
+            await asyncio.wait_for(
+                stop_event.wait(), timeout=settings.WORKER_OUTBOX_INTERVAL_SECONDS
+            )
         except TimeoutError:
             pass
 
 
 async def maintenance_loop(stop_event: asyncio.Event, consumer_name: str) -> None:
+    settings = get_settings()
     factory = get_session_factory()
     redis = get_redis()
     while not stop_event.is_set():
@@ -145,7 +154,9 @@ async def maintenance_loop(stop_event: asyncio.Event, consumer_name: str) -> Non
         except Exception as exc:
             logger.error("Maintenance loop error: %s", exc)
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=2.0)
+            await asyncio.wait_for(
+                stop_event.wait(), timeout=settings.WORKER_MAINTENANCE_INTERVAL_SECONDS
+            )
         except TimeoutError:
             pass
 

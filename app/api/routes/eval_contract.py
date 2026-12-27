@@ -142,9 +142,14 @@ async def eval_track_order_sse(
             "event": "snapshot",
             "data": json.dumps(initial.model_dump(mode="json")),
         }
+        started_at = asyncio.get_running_loop().time()
+        max_dur = max(10, settings.SSE_MAX_DURATION_SECONDS)
         try:
             while True:
                 if await request.is_disconnected():
+                    break
+                if (asyncio.get_running_loop().time() - started_at) >= max_dur:
+                    yield {"event": "reconnect", "data": json.dumps({"reason": "window_elapsed"})}
                     break
                 msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
                 if msg is not None and msg.get("data"):

@@ -15,8 +15,10 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 COPY alembic.ini pyproject.toml ./
 COPY alembic ./alembic
 COPY app ./app
+COPY api ./api
 COPY simulator ./simulator
 COPY scripts ./scripts
+COPY public ./public
 COPY tests ./tests
 
 RUN useradd --create-home --shell /bin/bash appuser \

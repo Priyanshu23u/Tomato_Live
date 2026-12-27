@@ -4,7 +4,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError, UnauthorizedError
+from app.core.exceptions import ConflictError, ForbiddenError, UnauthorizedError
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.restaurant import Restaurant
 from app.models.rider import Rider
@@ -25,6 +25,8 @@ from app.schemas.auth import (
 
 
 async def register_user(db: AsyncSession, payload: RegisterRequest) -> User:
+    if payload.role == UserRole.ADMIN:
+        raise ForbiddenError("Public registration cannot create admin accounts")
     existing = await db.execute(select(User).where(User.email == payload.email))
     if existing.scalar_one_or_none() is not None:
         raise ConflictError("Email already registered")
