@@ -88,8 +88,10 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     GROQ_API_KEY: str = ""
     LLM_MODEL: str = "openai/gpt-oss-20b"
+    LLM_FALLBACK_MODELS: str = "qwen/qwen3.8-27b,openai/gpt-oss-120b"
+    LLM_REASONING_EFFORT: str = "low"
     LLM_TIMEOUT_SECONDS: float = 15.0
-    LLM_MAX_TOKENS: int = 512
+    LLM_MAX_TOKENS: int = 1024
     LLM_MAX_TOOL_ROUNDS: int = 3
 
     @model_validator(mode="after")

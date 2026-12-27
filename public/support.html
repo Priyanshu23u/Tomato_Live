@@ -55,6 +55,9 @@
                 <button type="button" class="btn btn-sm btn-outline-secondary suggested-q">Why is my order late?</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary suggested-q">Has my food been picked up?</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary suggested-q">What is my estimated delivery time?</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary suggested-q">What did I order?</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary suggested-q">Is my payment successful?</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary suggested-q">Who is delivering my food?</button>
               </div>
 
               <div id="chat-box" class="tl-chat-box mb-3"></div>
@@ -63,7 +66,7 @@
                 <input
                   id="question-input"
                   class="form-control"
-                  placeholder="Ask about your order status, ETA, or delay reason..."
+                  placeholder="Ask Tomato Assistant about your order, items, ETA, or delay..."
                   required
                 />
                 <button id="send-btn" type="submit" class="btn btn-tomato">Ask</button>
@@ -73,11 +76,14 @@
 
           <div class="col-lg-4">
             <div class="tl-card h-100">
-              <h6 class="fw-bold mb-2">Authoritative Backend Facts</h6>
-              <p class="small tl-muted">
-                Populated strictly from read-only PostgreSQL/Redis tool calls (never invented).
-              </p>
-              <pre id="support-facts" class="small p-2 border rounded" style="max-height: 360px; overflow: auto">{}</pre>
+              <details id="facts-details" open>
+                <summary class="fw-bold mb-2" style="cursor: pointer">Authoritative Backend Facts</summary>
+                <p class="small tl-muted mb-2">
+                  Populated strictly from read-only PostgreSQL/Redis tool calls (never invented).
+                </p>
+                <div id="support-diagnostics" class="small tl-muted mb-2"></div>
+                <pre id="support-facts" class="small p-2 border rounded" style="max-height: 360px; overflow: auto">{}</pre>
+              </details>
             </div>
           </div>
         </div>

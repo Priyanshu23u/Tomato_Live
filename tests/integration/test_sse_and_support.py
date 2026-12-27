@@ -110,3 +110,81 @@ async def test_sse_stream_emits_snapshot_and_updates(client: AsyncClient):
     joined = "\n".join(events)
     assert "snapshot" in joined
     assert "CANCELLED" in joined
+
+
+@pytest.mark.asyncio
+async def test_support_intent_specific_fallback_and_tool_validation(
+    client: AsyncClient, monkeypatch
+):
+    from app.config import get_settings
+
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("LLM_API_KEY", "")
+    get_settings.cache_clear()
+
+    tag = uuid.uuid4().hex[:8]
+    c = await client.post(
+        "/api/v1/actors/customers",
+        json={"email": f"supfb_{tag}@example.com"},
+    )
+    cust_token = c.json()["access_token"]
+    headers = {"Authorization": f"Bearer {cust_token}"}
+
+    r = await client.post(
+        "/api/v1/actors/restaurants",
+        json={"email": f"supfbr_{tag}@example.com", "lat": 12.9716, "lng": 77.5946},
+    )
+    rest_id = r.json()["actor_id"]
+
+    o = await client.post(
+        "/api/v1/orders",
+        headers=headers,
+        json={
+            "restaurant_id": rest_id,
+            "delivery_lat": 12.98,
+            "delivery_lng": 77.60,
+            "delivery_address": "12 Fallback St",
+            "items": [{"name": "Masala Dosa", "quantity": 2, "price_cents": 11000}],
+        },
+    )
+    assert o.status_code == 201
+    order_id = o.json()["id"]
+
+    q_items = await client.post(
+        "/api/support/ask",
+        headers=headers,
+        json={"question": "What did I order?", "order_id": order_id},
+    )
+    q_pay = await client.post(
+        "/api/support/ask",
+        headers=headers,
+        json={"question": "Is my payment successful?", "order_id": order_id},
+    )
+    q_pickup = await client.post(
+        "/api/support/ask",
+        headers=headers,
+        json={"question": "Has my food been picked up?", "order_id": order_id},
+    )
+    q_rider = await client.post(
+        "/api/support/ask",
+        headers=headers,
+        json={"question": "Who is delivering my food?", "order_id": order_id},
+    )
+
+    assert q_items.status_code == 200
+    assert "Masala Dosa" in q_items.json()["answer"]
+    assert "₹220" in q_items.json()["answer"]
+    assert "pending" in q_pay.json()["answer"].lower()
+    assert "not yet" in q_pickup.json()["answer"].lower()
+    assert "no delivery partner" in q_rider.json()["answer"].lower()
+    assert (
+        len(
+            {
+                q_items.json()["answer"],
+                q_pay.json()["answer"],
+                q_pickup.json()["answer"],
+                q_rider.json()["answer"],
+            }
+        )
+        == 4
+    )
