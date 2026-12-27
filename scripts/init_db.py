@@ -13,12 +13,12 @@ import sys
 from pathlib import Path
 
 import psycopg2
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from psycopg2 import errors, sql
 from sqlalchemy.engine import make_url
 
 from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:

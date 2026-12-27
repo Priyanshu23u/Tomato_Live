@@ -24,9 +24,9 @@ from app.redis_client import close_redis  # noqa: E402
 async def provision_eval_actors(client: AsyncClient, payload: dict) -> dict:
     """Provision evaluation actors and fail loudly on non-201 instead of KeyError."""
     resp = await client.post("/api/eval/actors", json=payload)
-    assert resp.status_code == 201, (
-        f"POST /api/eval/actors failed with {resp.status_code}: {resp.text[:300]}"
-    )
+    assert (
+        resp.status_code == 201
+    ), f"POST /api/eval/actors failed with {resp.status_code}: {resp.text[:300]}"
     return resp.json()
 
 
